@@ -1,0 +1,100 @@
+import { fileURLToPath } from 'node:url'
+import type { Config } from '../config.ts'
+import { connect, type Db, type Sql } from '../db/client.ts'
+import { migrate } from '../db/migrate.ts'
+import { ExtensionHost } from '../extensions/host.ts'
+import * as q from '../forum/queries.ts'
+import { cleanUp, createUser, findMember } from '../members/queries.ts'
+import { openVault, type Vault } from './crypto.ts'
+import { t } from './i18n.ts'
+import { Jobs } from './jobs.ts'
+import { sendMail, type Mail } from './mail.ts'
+import { Permissions } from './permissions.ts'
+import { SettingsStore } from './settings.ts'
+
+/** Everything the web pages, jobs and extensions share. One per process. */
+export class Forum {
+  readonly settings: SettingsStore
+  readonly permissions = new Permissions()
+  readonly jobs: Jobs
+  readonly ext: ExtensionHost
+
+  private constructor(readonly config: Config, readonly sql: Sql, readonly vault: Vault) {
+    this.settings = new SettingsStore(vault)
+    this.jobs = new Jobs(sql, (source, err) => this.report(source, err))
+    this.ext = new ExtensionHost(this)
+    this.jobs.handler = (name) => (name === 'mail' ? (mail: Mail) => sendMail(this.settings.all, mail) : this.ext.job(name))
+    this.jobs.schedules = () => [{ name: 'clean-up', minutes: 60, run: () => cleanUp(sql) }, ...this.ext.schedules()]
+  }
+
+  /** Updates the database and loads everything. Call jobs.start() when the forum should also do background work. */
+  static async open(config: Config): Promise<Forum> {
+    const vault = await openVault(config.dataDir)
+    const sql = connect(config.databaseUrl)
+    try {
+      const applied = await migrate(sql, fileURLToPath(new URL('../../migrations', import.meta.url)))
+      if (applied.length) console.log(`Database updated: ${applied.join(', ')}`)
+      const forum = new Forum(config, sql, vault)
+      await forum.settings.load(sql)
+      await forum.permissions.load(sql)
+      await forum.ext.start()
+      return forum
+    } catch (err) {
+      await sql.end({ timeout: 1 })
+      throw err
+    }
+  }
+
+  async close() {
+    await this.jobs.stop()
+    await this.ext.stop()
+    await this.sql.end({ timeout: 5 })
+  }
+
+  log(source: string, message: string) {
+    return this.sql`INSERT INTO log (source, message) VALUES (${source}, ${message.slice(0, 2000)})`.catch(console.error)
+  }
+  report(source: string, err: unknown) {
+    console.error(`[${source}]`, err)
+    void this.log(source, err instanceof Error ? err.message : String(err))
+  }
+
+  mail = (mail: Mail) => this.jobs.add(this.sql, 'mail', mail)
+
+  async createTopic(input: Parameters<typeof q.createTopic>[1]) {
+    const topic = await q.createTopic(this.sql, input)
+    const [post] = await q.listPosts(this.sql, topic.id, 1)
+    this.ext.emit('topic.created', { topic, post: post! })
+    return topic
+  }
+
+  async createReply(input: Parameters<typeof q.createReply>[1]) {
+    const post = await q.createReply(this.sql, input)
+    const topic = post && (await q.findTopic(this.sql, post.topicId))
+    if (topic) this.ext.emit('reply.created', { topic, post })
+    return post
+  }
+
+  async memberJoined(id: string) {
+    const member = await findMember(this.sql, { id })
+    if (member) this.ext.emit('member.joined', { member })
+  }
+
+  /** Creates the first admin and a section. False when someone was there first. */
+  async setUp(input: { name: string; username: string; email: string; password: string }): Promise<string | null> {
+    const id = await this.sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(7340002)`
+      const db: Db = tx
+      if ((await db`SELECT 1 FROM users LIMIT 1`).length) return null
+      const id = (await createUser(db, { ...input, confirmed: true }))!
+      await db`INSERT INTO user_groups (user_id, group_id) SELECT ${id}, id FROM groups WHERE system = 'admins'`
+      await db`INSERT INTO sections (slug, name, description)
+        VALUES ('general', ${t('General')}, ${t('Anything that has no other place.')})`
+      return id
+    })
+    if (!id) return null
+    await this.settings.save(this.sql, { name: input.name })
+    await this.permissions.load(this.sql)
+    return id
+  }
+}

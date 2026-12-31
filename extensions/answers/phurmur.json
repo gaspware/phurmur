@@ -1,0 +1,18 @@
+{
+  "id": "answers",
+  "name": "Marked answers",
+  "version": "1.0.0",
+  "description": "The person who asked, or a moderator, can mark one reply as the answer.",
+  "api": 1,
+  "entry": "index.js",
+  "capabilities": ["pages", "database"],
+  "settings": [
+    {
+      "key": "sections",
+      "label": "Only in these sections (their addresses, separated by commas)",
+      "type": "text",
+      "help": "For example: help, sneeze. Leave empty to allow it everywhere."
+    }
+  ],
+  "styles": ["answers.css"]
+}

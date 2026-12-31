@@ -1,0 +1,35 @@
+import type { App, Web } from '../web/context.tsx'
+
+/** Pages added by extensions, under /x/<extension id>/. */
+export function extensionRoutes(app: App, web: Web) {
+  const { forum } = web
+  app.on(['GET', 'POST'], '/x/:id/*', async (c) => {
+    const id = c.req.param('id')
+    const path = c.req.path.split('/').slice(3).map(decode).join('/')
+    const route = forum.ext.findRoute(c.req.method, id, path)
+    if (!route) return web.notFound(c)
+    const { member, can } = web.slotContext(c)(id)
+    const query = Object.fromEntries(Object.entries(c.req.query()).filter((e): e is [string, string] => e[1] !== undefined))
+    const form = c.req.method === 'POST' ? (await web.form(c)).all() : {}
+    let result
+    try {
+      result = await route.handle({ params: route.params, query, form, member, can })
+    } catch (err) {
+      forum.report(`extension ${id}`, err)
+      return web.message(c, 500, 'Something went wrong', 'The problem has been logged for the admin.')
+    }
+    if (!result) return web.notFound(c)
+    if ('redirect' in result) return c.redirect(result.redirect, 303)
+    if ('json' in result) return c.json(result.json as object, (result.status ?? 200) as 200)
+    return web.page(c, result.title, <><h1>{result.title}</h1>{result.body}</>, (result.status ?? 200) as 200)
+  })
+}
+
+function decode(part: string): string {
+  try {
+    // A slash inside one part must not turn into two parts.
+    return decodeURIComponent(part).replaceAll('/', '')
+  } catch {
+    return part
+  }
+}

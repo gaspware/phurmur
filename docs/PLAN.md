@@ -1,0 +1,32 @@
+# Plan
+
+Phurmur is a self-hosted community platform in the class of XenForo, Flarum and Invision Community. It has an extension system, a theme system and a starter theme built from blocks, and it is easy to install on a server with Docker or Coolify. Nothing about Gaspware belongs in the code: its community is one site running on it.
+
+## Build order
+
+1. **0.1 Foundation** (done): install, setup page, sections with subsections, topics, replies, profiles.
+2. **0.2 Members** (done): email sign-up and password reset, an outside account service through OpenID Connect, groups, permissions for the whole forum and per section.
+3. **0.3 Extensions** (done): the API, installing, updating and removing without a restart, approval of what an extension may do, safe mode, and "marked answers" as the example.
+4. **0.4 Blocks and themes**: starter theme, layout editor, blocks from extensions, theme packages.
+5. **0.5 Moderation**: approval of first posts, reports, hide, move, merge, lock, pin, warnings, suspensions, log, spam limits.
+6. **0.6 Everyday use**: editing, quotes, mentions, images and avatars, drafts, search, unread markers, notifications, RSS.
+7. **0.7 Included extensions**: reactions and polls, then the marketplace connection with checksums.
+8. **0.8 Running it**: setup guide, upgrades from the admin page, backup and restore, download or delete my data, security review.
+9. **0.9 Beta**: the first real community opens on it.
+10. **1.0.0**: the extension API and theme format are fixed.
+
+Later: private messages, badges, live updates, push notifications, paid extensions, import from other forum software, more languages.
+
+## Choices
+
+- **Extensions are trusted code.** They run inside Phurmur. The list the admin approves keeps honest extensions in line, but it is not a sandbox, and Node.js offers none that stops malicious code.
+- **Extensions never patch the core.** They use one API with a version number.
+- **Each install of an extension gets its own folder**, so Node.js loads the new code without a restart.
+- **Each extension has its own database schema**, so uninstalling removes everything it stored.
+- **Permissions only add up.** Someone can do a thing when any of their groups allows it. For each group the closest rule wins: section, section above, whole forum, default.
+- **An outside account is never joined to an existing member by email alone.** The member signs in first and connects it.
+- **Passwords use scrypt from Node.js itself**, so there is no native package to build.
+- **Posts are stored as Markdown** and turned into HTML when read, so a fix to the renderer also covers old posts.
+- **Images in posts wait for uploads.** Images from other sites would reveal every reader's address to that site.
+- **One running copy.** Rate limits, settings and permissions are kept in memory.
+- **Database updates only go forward.** Going back to an older version means restoring a backup.

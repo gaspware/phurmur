@@ -1,0 +1,115 @@
+import type { html } from 'hono/html'
+import type { Sql } from '../db/client.ts'
+import type { Post, Section, Topic } from '../forum/queries.ts'
+
+/** What extensions are written against. Documented in docs/EXTENSIONS.md. */
+export const API_VERSION = 1
+
+export type { Post, Section, Topic }
+export type Member = { id: string; username: string; createdAt: Date }
+type Awaitable<T> = T | Promise<T>
+/** The result of html`...`, or text that will be escaped. False, null and undefined show nothing. */
+export type Html = ReturnType<typeof html> | string | false | null | undefined
+
+export type Events = {
+  'topic.created': { topic: Topic; post: Post }
+  'reply.created': { topic: Topic; post: Post }
+  'member.joined': { member: Member }
+}
+
+export type Slots = {
+  /** Under the title of a topic. */
+  'topic.header': Topic
+  /** Under the text of a post. */
+  'post.footer': Post
+  /** Next to the date of a post. Meant for small buttons. */
+  'post.actions': Post
+  /** On a member's profile. */
+  profile: Member
+}
+
+/** The person looking at the page. */
+export type Viewer = {
+  member: Member | null
+  /** Takes a permission of this extension or of Phurmur. */
+  can: (permission: string, sectionId?: string) => boolean
+}
+
+export type SlotContext = Viewer & { topic: Topic | null }
+
+export type RouteRequest = Viewer & {
+  params: Record<string, string>
+  query: Record<string, string>
+  form: Record<string, string>
+}
+
+export type RouteResult =
+  | { title: string; body: Html; status?: number }
+  | { redirect: string }
+  | { json: unknown; status?: number }
+  /** Shows the ordinary "page not found". */
+  | null
+
+export type ExtensionApi = {
+  readonly id: string
+  readonly version: string
+  /** Builds HTML and escapes every value put into it. */
+  html: typeof html
+  /** The value of one of the settings in phurmur.json. */
+  setting: (key: string) => any
+  /** Writes to the extension's log, which the admin can read. */
+  log: (message: string) => void
+  /** Runs before the extension is turned off, updated or reloaded. */
+  onStop: (run: () => unknown) => void
+
+  on: <E extends keyof Events>(event: E, run: (data: Events[E]) => unknown) => void
+  slot: <S extends keyof Slots, D>(
+    slot: S,
+    def: {
+      /** Runs once for all items on the page, so a page needs one query instead of one per post. */
+      prepare?: (items: Slots[S][], context: SlotContext) => Awaitable<D>
+      render: (item: Slots[S], context: SlotContext, prepared: D) => Awaitable<Html>
+    },
+  ) => void
+  /** Changes the finished HTML of a post. The result is not cleaned, so escape what you add. */
+  postHtml: (change: (html: string, post: Post) => Awaitable<string>) => void
+  /** Looks at a new topic or reply before it is saved. Return a message to refuse it. */
+  checkPost: (check: (post: { memberId: string; sectionId: string; title: string | null; body: string }) => Awaitable<string | void>) => void
+  permission: (def: { id: string; label: string; scope?: 'forum' | 'section'; defaults?: ('guests' | 'members' | 'moderators')[] }) => void
+
+  /** Needs "pages". Addresses are /x/<extension id>/<path>, and :name matches one part. */
+  route: (method: 'GET' | 'POST', path: string, handle: (request: RouteRequest) => Awaitable<RouteResult>) => void
+  url: (path: string) => string
+
+  topics: {
+    get: (id: string) => Promise<Topic | null>
+    newest: (options?: { sectionId?: string; memberId?: string; limit?: number }) => Promise<Topic[]>
+    url: (topic: Topic, postNumber?: number) => string
+    /** Needs "content.write". */
+    create: (input: { sectionId: string; memberId: string | null; title: string; body: string }) => Promise<Topic>
+  }
+  posts: {
+    get: (id: string) => Promise<Post | null>
+    /** Needs "content.write". Null when the topic is gone. */
+    reply: (input: { topicId: string; memberId: string | null; body: string }) => Promise<Post | null>
+  }
+  sections: { list: () => Promise<Section[]> }
+  members: {
+    get: (id: string) => Promise<Member | null>
+    /** Needs "mail". Sends in the background, without showing the address to the extension. */
+    mail: (id: string, message: { subject: string; text: string }) => Promise<void>
+  }
+
+  /** Needs "database". Queries run in the extension's own schema; Phurmur's tables are in "public". */
+  readonly sql: Sql
+  /** Needs "jobs". */
+  jobs: {
+    define: (name: string, run: (data: any) => unknown) => void
+    add: (name: string, data?: unknown, runAt?: Date) => Promise<void>
+    every: (minutes: number, name: string, run: () => unknown) => void
+  }
+  /** Needs "http". Only https, and only the hosts in phurmur.json. */
+  fetch: (url: string, init?: RequestInit) => Promise<Response>
+}
+
+export type Setup = (phurmur: ExtensionApi) => unknown
