@@ -10,7 +10,8 @@ import { validEmail } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 
-const isForeignKey = (err: unknown) => (err as { code?: string }).code === '23503'
+// PostgreSQL 18 answers 23001 where older versions answer 23503.
+const isForeignKey = (err: unknown) => ['23503', '23001'].includes((err as { code?: string }).code ?? '')
 
 export function adminRoutes(app: App, web: Web) {
   const { forum } = web
