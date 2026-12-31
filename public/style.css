@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbfaf8, #17181c);
+  --panel: light-dark(#ffffff, #202228);
+  --text: light-dark(#23252b, #e6e6e9);
+  --quiet: light-dark(#5d616b, #a5a9b4);
+  --line: light-dark(#e0ddd7, #363943);
+  --link: light-dark(#1d4f91, #93bdf5);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.6 system-ui, sans-serif; }
+.wrap { width: min(100% - 2rem, 54rem); margin-inline: auto; }
+a { color: var(--link); }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+h1 { font-size: 1.7rem; line-height: 1.25; margin: .5rem 0 1rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.15rem; line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
+main { padding-block: 1.5rem 3rem; }
+main > h2 { margin-top: 2.5rem; }
+.skip { position: absolute; left: -999rem; }
+.skip:focus { left: 1rem; top: 1rem; background: var(--panel); padding: .5rem; }
+
+.bar { background: var(--accent); color: var(--on-accent); }
+.bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; padding-block: .7rem; }
+.bar a, .bar .plain { color: inherit; }
+.bar a { text-decoration: none; }
+.bar a:hover, .bar .plain:hover { text-decoration: underline; }
+.bar :focus-visible { outline-color: currentColor; }
+.brand { font-weight: 700; font-size: 1.15rem; }
+.bar nav, .account { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
+.account { margin-left: auto; }
+.plain { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+
+footer { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; padding-block: 1.25rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: .9rem; }
+.crumbs, .meta { color: var(--quiet); font-size: .9rem; }
+.crumbs { margin: 0; }
+.meta { margin: 0; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+
+.list { list-style: none; margin: 1rem 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; }
+.list:empty { display: none; }
+.list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1.5rem; padding: .9rem 1.1rem; }
+.list li + li { border-top: 1px solid var(--line); }
+.list li > div { flex: 1 1 18rem; min-width: 0; }
+.list div p { margin: .15rem 0 0; }
+
+.post { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; margin-bottom: 1rem; }
+.post:target { border-color: var(--link); }
+.post > header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding: .6rem 1.1rem; border-bottom: 1px solid var(--line); }
+.post > header a { text-decoration: none; }
+.author { font-weight: 600; }
+.body { padding: .25rem 1.1rem; overflow-wrap: anywhere; }
+.body pre { overflow-x: auto; padding: .8rem; background: var(--bg); border: 1px solid var(--line); border-radius: .35rem; }
+.body code { font: .9em ui-monospace, monospace; }
+.body blockquote { margin-inline: 0; padding-left: 1rem; border-left: 3px solid var(--line); color: var(--quiet); }
+.body table { display: block; overflow-x: auto; border-collapse: collapse; }
+.body th, .body td { border: 1px solid var(--line); padding: .3rem .6rem; }
+
+.stack { display: grid; gap: .35rem; max-width: 40rem; margin-top: 1rem; }
+.stack label { font-weight: 600; margin-top: .6rem; }
+.stack input:not([type=color]), textarea { width: 100%; padding: .55rem .7rem; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--quiet); border-radius: .35rem; }
+.stack button, .button { justify-self: start; margin-top: .8rem; padding: .55rem 1.1rem; font: inherit; font-weight: 600; color: var(--on-accent); background: var(--accent); border: 1px solid var(--line); border-radius: .35rem; text-decoration: none; cursor: pointer; }
+.button { margin: 0; }
+.problem { padding: .7rem 1rem; background: light-dark(#fdeceb, #4a2324); border-left: 4px solid #c43a31; border-radius: .25rem; }
+.pager { display: flex; gap: 1rem; margin-block: 1rem; }
