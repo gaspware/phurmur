@@ -1,0 +1,120 @@
+# Writing extensions
+
+Extension API version **1**. It may still change until Phurmur 1.0.0.
+
+An extension is a folder, packed as a zip, with a manifest and a JavaScript file. It runs inside Phurmur with full access, so people must trust it. The admin sees what it asks for before turning it on, and an update that asks for more has to be approved again.
+
+The best example is [`extensions/answers`](../extensions/answers), which comes with Phurmur.
+
+## The smallest one
+
+`phurmur.json`:
+
+```json
+{ "id": "hello", "name": "Hello", "version": "1.0.0", "api": 1 }
+```
+
+`index.js`:
+
+```js
+export default (phurmur) => {
+  phurmur.slot('topic.header', {
+    render: (topic, { member }) => phurmur.html`<p>Hello ${member?.username ?? 'visitor'}!</p>`,
+  })
+}
+```
+
+Zip the folder and install it under Admin → Extensions. The function runs when the extension is turned on, when its settings change and when Phurmur starts. It may be async and has 10 seconds.
+
+Put packages you use into your own files with a bundler. Nothing is installed on the server.
+
+## phurmur.json
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Lowercase letters, numbers and `-`. Never change it. |
+| `name`, `version`, `description` | Shown to the admin. The version looks like `1.2.3`. |
+| `api` | The API version it was written for. |
+| `entry` | The file to load, `index.js` by default. |
+| `capabilities` | What it needs, see below. |
+| `hosts` | The services it contacts, such as `["api.example.com"]`. |
+| `settings` | Fields for the admin: `key`, `label`, `type` (`text`, `textarea`, `number`, `checkbox`, `select`, `secret`), and optionally `options`, `default` and `help`. Secrets are stored encrypted. |
+| `styles`, `scripts` | Files in the `assets` folder that every page loads. Pages must keep working without the scripts. |
+
+| Capability | Allows |
+| --- | --- |
+| `content.write` | `phurmur.topics.create`, `phurmur.posts.reply` |
+| `pages` | `phurmur.route` |
+| `database` | `phurmur.sql`, and `.sql` files in the `migrations` folder |
+| `jobs` | `phurmur.jobs` |
+| `http` | `phurmur.fetch` |
+| `mail` | `phurmur.members.mail` |
+
+## Adding to pages
+
+- `phurmur.html` builds HTML and escapes every value in it. Plain text is escaped as well.
+- `phurmur.slot(place, { prepare, render })` adds something to a page. `render(item, context, prepared)` runs for each item. `prepare(items, context)` is optional and runs once, so a page with 20 posts needs one query. The context has `member`, `can` and `topic`.
+- `phurmur.postHtml((html, post) => html)` changes a post's finished HTML. The result is not cleaned, so escape what you add.
+
+| Place | Item |
+| --- | --- |
+| `topic.header` | The topic, under its title |
+| `post.footer` | Each post, under its text |
+| `post.actions` | Each post, next to its date. For small buttons. |
+| `profile` | The member |
+
+## Reacting
+
+- `phurmur.on(event, run)` runs after something happened, without making the visitor wait.
+- `phurmur.checkPost(({ memberId, sectionId, title, body }) => message)` runs before a topic or reply is saved. Return a message to refuse it. `title` is null for a reply.
+
+| Event | Data |
+| --- | --- |
+| `topic.created` | `topic`, `post` |
+| `reply.created` | `topic`, `post` |
+| `member.joined` | `member` |
+
+## Pages and forms
+
+`phurmur.route('GET' or 'POST', path, handle)` answers at `/x/<id>/<path>`, and `phurmur.url(path)` gives that address. `:name` in the path matches one part. The handler gets `params`, `query`, `form`, `member` and `can`, and returns one of:
+
+- `{ title, body, status }` for a page in the forum's look
+- `{ redirect }`, the usual answer to a form
+- `{ json, status }`
+- `null` for "page not found"
+
+Forms sent from other sites are refused for you. **Check permissions in the handler**, not only where you show the button, and check `can('section.view', topic.sectionId)` before you show or change anything in a topic.
+
+`phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create` and `reply.create`.
+
+## Reading and writing the forum
+
+Reads don't check permissions, so ask `can` before showing the result.
+
+- `phurmur.topics`: `get(id)`, `newest({ sectionId, memberId, limit })`, `url(topic, postNumber)`, `create({ sectionId, memberId, title, body })`
+- `phurmur.posts`: `get(id)`, `reply({ topicId, memberId, body })`
+- `phurmur.sections`: `list()`
+- `phurmur.members`: `get(id)`, and `mail(id, { subject, text })`, which doesn't show you the address
+
+## Its own data
+
+With `database`, the files in `migrations` run in order, once each, in a schema that belongs to the extension. Never change one you have released; add the next. Refer to Phurmur's tables as `public.topics` and use `ON DELETE CASCADE`, so deleting works. Uninstalling removes the schema.
+
+`phurmur.sql` is [Postgres.js](https://github.com/porsager/postgres), already pointed at that schema:
+
+```js
+const rows = await phurmur.sql`SELECT * FROM notes WHERE topic_id = ${topic.id}`
+```
+
+Phurmur's own tables can change between versions. Use the API where it has what you need.
+
+## The rest
+
+- `phurmur.setting(key)`: the value of a setting
+- `phurmur.jobs`: `define(name, run)`, `add(name, data, runAt)` and `every(minutes, name, run)`. A job that fails is tried up to five times. It may run twice after a crash.
+- `phurmur.fetch(url, init)`: like the ordinary `fetch`, but only https, only your `hosts`, and without following redirects
+- `phurmur.log(message)`: shown to the admin on the extension's page
+- `phurmur.onStop(run)`: runs before the extension is turned off or loaded again. Stop timers here.
+- `phurmur.id` and `phurmur.version`
+
+An error in one of your functions is logged and that part is skipped. If the main function fails, the whole extension stays off and the admin sees why.

@@ -1,0 +1,105 @@
+import type { Db, Sql } from '../db/client.ts'
+
+export const PAGE_SIZE = 20
+export const pageOf = (number: number) => Math.max(1, Math.ceil(number / PAGE_SIZE))
+
+export type Section = {
+  id: string; parentId: string | null; slug: string; name: string; description: string; position: number
+}
+export type SectionSummary = Section & { topics: number; lastPostAt: Date | null }
+export type Topic = {
+  id: string; sectionId: string; title: string
+  authorId: string | null; author: string | null
+  createdAt: Date; lastPostAt: Date; replyCount: number
+}
+export type Post = {
+  id: string; topicId: string; number: number
+  authorId: string | null; author: string | null
+  body: string; createdAt: Date
+}
+
+export const slugify = (text: string) =>
+  text.normalize('NFKD').toLowerCase()
+    .replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '')
+
+export const topicPath = (t: { id: string; title: string }) => `/t/${t.id}/${slugify(t.title) || 'topic'}`
+export const postPath = (t: { id: string; title: string }, number: number) => {
+  const page = pageOf(number)
+  return `${topicPath(t)}${page > 1 ? `?page=${page}` : ''}#post-${number}`
+}
+
+const sectionColumns = (db: Db) => db`s.id, s.parent_id AS "parentId", s.slug, s.name, s.description, s.position`
+const topicColumns = (db: Db) => db`t.id, t.section_id AS "sectionId", t.title, t.author_id AS "authorId",
+  u.username AS author, t.created_at AS "createdAt", t.last_post_at AS "lastPostAt", t.reply_count AS "replyCount"`
+const postColumns = (db: Db) => db`p.id, p.topic_id AS "topicId", p.number, p.author_id AS "authorId",
+  u.username AS author, p.body, p.created_at AS "createdAt"`
+
+export const listSections = (db: Db) => db<SectionSummary[]>`
+  SELECT ${sectionColumns(db)}, count(t.id)::int AS topics, max(t.last_post_at) AS "lastPostAt"
+  FROM sections s LEFT JOIN topics t ON t.section_id = s.id
+  GROUP BY s.id ORDER BY s.position, s.id`
+
+export async function findSection(db: Db, by: { slug: string } | { id: string }) {
+  const [row] = await db<(Section & { topics: number })[]>`
+    SELECT ${sectionColumns(db)}, (SELECT count(*)::int FROM topics WHERE section_id = s.id) AS topics
+    FROM sections s WHERE ${'slug' in by ? db`s.slug = ${by.slug}` : db`s.id = ${by.id}`}`
+  return row ?? null
+}
+
+export const listTopics = (db: Db, sectionId: string, page: number) => db<Topic[]>`
+  SELECT ${topicColumns(db)} FROM topics t LEFT JOIN users u ON u.id = t.author_id
+  WHERE t.section_id = ${sectionId} ORDER BY t.last_post_at DESC, t.id DESC
+  LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`
+
+/** The newest topics, by one member and in the given sections when those are set. */
+export const newestTopics = (db: Db, options: { sections?: string[]; authorId?: string; limit: number }) => db<Topic[]>`
+  SELECT ${topicColumns(db)} FROM topics t LEFT JOIN users u ON u.id = t.author_id
+  WHERE true
+    ${options.sections ? db`AND t.section_id = ANY (${options.sections}::bigint[])` : db``}
+    ${options.authorId ? db`AND t.author_id = ${options.authorId}` : db``}
+  ORDER BY t.id DESC LIMIT ${options.limit}`
+
+export async function findTopic(db: Db, id: string) {
+  const [row] = await db<Topic[]>`
+    SELECT ${topicColumns(db)} FROM topics t LEFT JOIN users u ON u.id = t.author_id WHERE t.id = ${id}`
+  return row ?? null
+}
+
+export const listPosts = (db: Db, topicId: string, page: number) => db<Post[]>`
+  SELECT ${postColumns(db)} FROM posts p LEFT JOIN users u ON u.id = p.author_id
+  WHERE p.topic_id = ${topicId} AND p.number > ${(page - 1) * PAGE_SIZE} AND p.number <= ${page * PAGE_SIZE}
+  ORDER BY p.number`
+
+export async function findPost(db: Db, id: string) {
+  const [row] = await db<Post[]>`
+    SELECT ${postColumns(db)} FROM posts p LEFT JOIN users u ON u.id = p.author_id WHERE p.id = ${id}`
+  return row ?? null
+}
+
+type NewPost = { authorId: string | null; body: string }
+
+export async function createTopic(sql: Sql, input: NewPost & { sectionId: string; title: string }) {
+  const id = await sql.begin(async (tx) => {
+    const [topic] = await tx<{ id: string }[]>`INSERT INTO topics (section_id, author_id, title)
+      VALUES (${input.sectionId}, ${input.authorId}, ${input.title}) RETURNING id`
+    await tx`INSERT INTO posts (topic_id, number, author_id, body) VALUES (${topic!.id}, 1, ${input.authorId}, ${input.body})`
+    return topic!.id
+  })
+  return (await findTopic(sql, id))!
+}
+
+/** Adds a reply. Returns null when the topic is gone. */
+export async function createReply(sql: Sql, input: NewPost & { topicId: string }) {
+  const id = await sql.begin(async (tx) => {
+    // The update locks the topic, so two replies can't get the same number.
+    const [topic] = await tx<{ reply_count: number }[]>`
+      UPDATE topics SET reply_count = reply_count + 1, last_post_at = now()
+      WHERE id = ${input.topicId} RETURNING reply_count`
+    if (!topic) return null
+    const [post] = await tx<{ id: string }[]>`INSERT INTO posts (topic_id, number, author_id, body)
+      VALUES (${input.topicId}, ${topic.reply_count + 1}, ${input.authorId}, ${input.body}) RETURNING id`
+    return post!.id
+  })
+  return id ? findPost(sql, id) : null
+}

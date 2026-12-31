@@ -1,0 +1,27 @@
+import { createTransport } from 'nodemailer'
+import type { Settings } from './settings.ts'
+
+export type Mail = { to: string; subject: string; text: string }
+
+export const mailReady = (s: Settings) => !!(s.smtpHost && s.mailFrom)
+
+/** Sends one message now. Use the "mail" job unless someone is waiting for the answer. */
+export async function sendMail(s: Settings, mail: Mail): Promise<void> {
+  if (!mailReady(s)) throw new Error('Email sending is not set up')
+  const transport = createTransport({
+    host: s.smtpHost,
+    port: s.smtpPort,
+    secure: s.smtpPort === 465,
+    // Never send a password or a sign-in link unencrypted to another machine.
+    requireTLS: s.smtpPort !== 465 && !['localhost', '127.0.0.1'].includes(s.smtpHost),
+    auth: s.smtpUser ? { user: s.smtpUser, pass: s.smtpPassword } : undefined,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
+  })
+  try {
+    await transport.sendMail({ from: { name: s.name, address: s.mailFrom }, ...mail })
+  } finally {
+    transport.close()
+  }
+}

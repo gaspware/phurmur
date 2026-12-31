@@ -1,0 +1,74 @@
+import type { Db } from '../db/client.ts'
+
+export type SystemGroup = 'guests' | 'members' | 'moderators' | 'admins'
+export type PermissionDef = {
+  id: string
+  label: string
+  /** Section permissions can be set differently for each section. */
+  scope: 'forum' | 'section'
+  /** The built-in groups that have it until an admin changes that. */
+  defaults: Exclude<SystemGroup, 'admins'>[]
+}
+export type Group = { id: string; name: string; system: SystemGroup | null }
+type Rule = { group_id: string; section_id: string | null; permission: string; allowed: boolean }
+
+export const corePermissions: PermissionDef[] = [
+  { id: 'section.view', label: 'See the section and its topics', scope: 'section', defaults: ['guests', 'members', 'moderators'] },
+  { id: 'topic.create', label: 'Start topics', scope: 'section', defaults: ['members', 'moderators'] },
+  { id: 'reply.create', label: 'Reply to topics', scope: 'section', defaults: ['members', 'moderators'] },
+]
+
+/**
+ * A person can do something when any of their groups allows it. For each group the most
+ * specific rule counts: the section's, then its parent section's, then the general one,
+ * then the default. Admins can do everything.
+ */
+export class Permissions {
+  #rules = new Map<string, boolean>()
+  #parents = new Map<string, string | null>()
+  groups: Group[] = []
+  /** Set by the extension host, which adds the permissions of enabled extensions. */
+  defs = new Map(corePermissions.map((p) => [p.id, p]))
+
+  async load(db: Db) {
+    this.groups = await db<Group[]>`SELECT id, name, system FROM groups ORDER BY position, id`
+    const rules = await db<Rule[]>`SELECT group_id, section_id, permission, allowed FROM permissions`
+    this.#rules = new Map(rules.map((r) => [this.#key(r.group_id, r.section_id, r.permission), r.allowed]))
+    const sections = await db<{ id: string; parent_id: string | null }[]>`SELECT id, parent_id FROM sections`
+    this.#parents = new Map(sections.map((s) => [s.id, s.parent_id]))
+  }
+
+  #key = (group: string, section: string | null, permission: string) => `${group}/${section ?? ''}/${permission}`
+
+  /** The rule set for exactly this place, or undefined when it is inherited. */
+  rule = (group: string, section: string | null, permission: string) => this.#rules.get(this.#key(group, section, permission))
+
+  groupCan(group: Group, permission: string, section: string | null = null): boolean {
+    if (group.system === 'admins') return true
+    const def = this.defs.get(permission)
+    if (!def) return false
+    for (let id = section; id; id = this.#parents.get(id) ?? null) {
+      const rule = this.rule(group.id, id, permission)
+      if (rule !== undefined) return rule
+    }
+    return this.rule(group.id, null, permission) ?? (group.system !== null && def.defaults.includes(group.system))
+  }
+
+  /** The groups of a member, given the ones they were added to. Null means a visitor. */
+  groupsOf(added: string[] | null): Group[] {
+    return this.groups.filter((g) => (added ? g.system === 'members' || added.includes(g.id) : g.system === 'guests'))
+  }
+
+  can = (groups: Group[], permission: string, section: string | null = null) =>
+    groups.some((g) => this.groupCan(g, permission, section))
+
+  /** Sets a rule, or removes it when allowed is null. Call load() afterwards. */
+  async set(db: Db, group: string, section: string | null, permission: string, allowed: boolean | null) {
+    await db`DELETE FROM permissions
+      WHERE group_id = ${group} AND permission = ${permission} AND section_id IS NOT DISTINCT FROM ${section}::bigint`
+    if (allowed !== null) {
+      await db`INSERT INTO permissions (group_id, section_id, permission, allowed)
+        VALUES (${group}, ${section}, ${permission}, ${allowed})`
+    }
+  }
+}

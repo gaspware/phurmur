@@ -1,0 +1,110 @@
+import { getConnInfo } from '@hono/node-server/conninfo'
+import type { Context, Hono } from 'hono'
+import { getCookie, setCookie } from 'hono/cookie'
+import { html } from 'hono/html'
+import type { Child } from 'hono/jsx'
+import type { Forum } from '../core/forum.ts'
+import { t } from '../core/i18n.ts'
+import { createLimiter } from '../core/limit.ts'
+import type { SlotContext, Topic } from '../extensions/api.ts'
+import { createSession, endSession, SESSION_DAYS, type SessionUser } from '../members/queries.ts'
+import { Layout } from './layout.tsx'
+
+export type Who = {
+  user: SessionUser | null
+  isAdmin: boolean
+  can: (permission: string, sectionId?: string | null) => boolean
+}
+export type Env = { Variables: { who: Who } }
+export type C = Context<Env>
+export type App = Hono<Env>
+type Status = 200 | 400 | 401 | 403 | 404 | 413 | 429 | 500
+
+/** A path parameter that is a database id. */
+export const ID = '{[1-9][0-9]{0,17}}'
+
+/** What every page needs to answer a request. */
+export function createWeb(forum: Forum) {
+  const { config } = forum
+  const https = config.origin.startsWith('https:')
+  const cookieName = (name: string) => (https ? `__Host-${name}` : name)
+  const cookieOptions = { path: '/', httpOnly: true, secure: https, sameSite: 'Lax' } as const
+
+  const web = {
+    forum,
+    limits: {
+      signIn: createLimiter(10, 15 * 60_000),
+      mail: createLimiter(5, 60 * 60_000),
+      post: createLimiter(10, 60_000),
+    },
+
+    cookie: {
+      get: (c: C, name: string) => getCookie(c, cookieName(name)),
+      set: (c: C, name: string, value: string, seconds: number) =>
+        setCookie(c, cookieName(name), value, { ...cookieOptions, maxAge: seconds }),
+      clear: (c: C, name: string) => setCookie(c, cookieName(name), '', { ...cookieOptions, maxAge: 0 }),
+    },
+
+    /** Signs someone in, replacing the session this browser had. */
+    async startSession(c: C, userId: string) {
+      const old = web.cookie.get(c, 'session')
+      if (old) await endSession(forum.sql, old)
+      web.cookie.set(c, 'session', await createSession(forum.sql, userId), SESSION_DAYS * 86_400)
+    },
+
+    address(c: C): string {
+      // The last entry is the one our own proxy added. Earlier ones can be made up.
+      const forwarded = config.trustProxy && c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()
+      return forwarded || getConnInfo(c).remote.address || 'unknown'
+    },
+
+    page: (c: C, title: string | null, content: Child, status: Status = 200) =>
+      c.html(html`<!doctype html>${(
+        <Layout forum={forum} who={c.var.who} path={c.req.method === 'GET' ? c.req.path : '/'} title={title}>{content}</Layout>
+      )}`, status),
+    message: (c: C, status: Status, title: string, text: string) =>
+      web.page(c, title, <><h1>{title}</h1><p>{text}</p><p><a href="/">{t('Go to the front page')}</a></p></>, status),
+    notFound: (c: C) => web.message(c, 404, t('Page not found'), t('It may have been moved or removed.')),
+    tooMany: (c: C) => web.message(c, 429, t('Too many attempts'), t('Wait a while and try again.')),
+    toSignIn: (c: C) => c.redirect(`/sign-in?next=${encodeURIComponent(c.req.path)}`),
+
+    /** Text fields of a form. get trims; keep doesn't, for passwords. */
+    async form(c: C) {
+      const data = await c.req.parseBody()
+      const keep = (key: string) => (typeof data[key] === 'string' ? data[key].replaceAll('\r\n', '\n').replaceAll('\0', '') : '')
+      return {
+        get: (key: string) => keep(key).trim(),
+        keep,
+        has: (key: string) => key in data,
+        file: (key: string) => (data[key] instanceof File ? data[key] : null),
+        /** The named fields, trimmed, to show the form again. */
+        values: <K extends string>(...keys: K[]) => Object.fromEntries(keys.map((k) => [k, keep(k).trim()])) as Record<K, string>,
+        all: () => Object.fromEntries(Object.keys(data).filter((k) => typeof data[k] === 'string').map((k) => [k, keep(k)])),
+      }
+    },
+
+    pageNumber(c: C): number {
+      const n = Number(c.req.query('page') ?? 1)
+      return Number.isInteger(n) && n > 0 && n < 1e6 ? n : 1
+    },
+
+    /** Only paths on this forum, so a sign-in link can't send people elsewhere. */
+    localPath(next: string | undefined): string {
+      if (!next?.startsWith('/') || !URL.canParse(next, config.origin)) return '/'
+      const url = new URL(next, config.origin)
+      return url.origin === config.origin ? url.pathname + url.search : '/'
+    },
+
+    /** The visitor as an extension sees them. */
+    slotContext: (c: C, topic: Topic | null = null) => (extension: string): SlotContext => {
+      const { user, can } = c.var.who
+      return {
+        member: user && { id: user.id, username: user.username, createdAt: user.createdAt },
+        can: (permission, sectionId) => can(forum.ext.permissionName(extension, permission), sectionId),
+        topic,
+      }
+    },
+  }
+  return web
+}
+export type Web = ReturnType<typeof createWeb>

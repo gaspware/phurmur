@@ -1,2 +1,46 @@
-# phurmur
-Phurmur forum software, runs community.gaspware.dev
+# Phurmur
+
+A self-hosted community platform: forum, members, groups and permissions, with an extension system. It needs a server with Docker and brings its own PostgreSQL database. Pages work without JavaScript.
+
+**Early development.** Moderation, themes and backups are still missing, so don't open it to the public yet. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
+
+## Install
+
+```sh
+cp .env.example .env      # set BASE_URL, and POSTGRES_PASSWORD to letters and numbers
+docker compose up -d
+docker compose logs phurmur
+```
+
+The log shows an address and a setup code. Open the address, enter the code and create the admin account. Everything else is under Admin on the forum.
+
+| Setting | Meaning |
+| --- | --- |
+| `BASE_URL` | The address people use, such as `https://forum.example.com`. Forms are refused when it is wrong. |
+| `TRUST_PROXY` | `true` when a reverse proxy is in front, and only then. |
+| `SAFE_MODE` | `true` starts without extensions, and always allows signing in with a password. |
+| `DATABASE_URL`, `PORT`, `DATA_DIR` | Set by `compose.yaml` and the image. |
+
+The database is updated when Phurmur starts. Before you upgrade, back up both the database and the `data` volume. The volume holds the key for stored passwords, so one is incomplete without the other.
+
+Run one copy at a time. Some limits and settings are kept in memory.
+
+## Extensions
+
+Install them as zip files under Admin → Extensions. To write one, read [docs/EXTENSIONS.md](docs/EXTENSIONS.md). **Marked answers** comes with Phurmur and is also the example.
+
+## Develop
+
+Needs Node.js 22.12 or newer, and PostgreSQL 15 or newer with a `phurmur` user that may create databases (each test file makes its own and removes it).
+
+```sh
+npm install
+cp .env.example .env
+npm run dev
+npm test
+npm run typecheck
+```
+
+## Licence
+
+[MPL 2.0](LICENSE)

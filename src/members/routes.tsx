@@ -1,0 +1,353 @@
+import type { Child } from 'hono/jsx'
+import { checkPassword } from '../core/crypto.ts'
+import { t } from '../core/i18n.ts'
+import { mailReady } from '../core/mail.ts'
+import { newestTopics, listSections, topicPath } from '../forum/queries.ts'
+import type { App, C, Web } from '../web/context.tsx'
+import { Field, Notice, Problem, Time } from '../web/parts.tsx'
+import * as outside from './outside.ts'
+import {
+  createToken, createUser, endSession, findAccount, findMember, findToken, setPassword, takeToken, usernameTaken,
+  validPassword, validUsername, type Account,
+} from './queries.ts'
+import { credentialProblem } from './setup.tsx'
+
+export function memberRoutes(app: App, web: Web) {
+  const { forum } = web
+  const { sql, config } = forum
+  const settings = () => forum.settings.all
+  const passwordsOn = () => !(settings().oidcOnly && outside.outsideReady(forum)) || config.safeMode
+  const signUpOn = () => settings().signUp && passwordsOn() && mailReady(settings())
+  const outsideLabel = () => settings().oidcLabel || t('another account')
+
+  const say = (c: C, title: string, ...text: string[]) =>
+    web.page(c, title, <><h1>{title}</h1>{text.map((p) => <p>{p}</p>)}</>)
+  const formPage = (c: C, title: string, problem: string | undefined, fields: Child, button: string, after?: Child) =>
+    web.page(c, title, (
+      <>
+        <h1>{title}</h1>
+        <Problem text={problem} />
+        <form method="post" class="stack">{fields}<button>{button}</button></form>
+        {after}
+      </>
+    ), problem ? 400 : 200)
+  const NewPassword = ({ label = t('Password (at least 12 characters)') }) => (
+    <Field name="password" label={label} type="password" required minlength={12} maxlength={200} autocomplete="new-password" />
+  )
+
+  // Signing in and out
+
+  const signInPage = (c: C, next: string, name = '', problem?: string) => web.page(c, t('Sign in'), (
+    <>
+      <h1>{t('Sign in')}</h1>
+      <Problem text={problem} />
+      {outside.outsideReady(forum) && (
+        <form method="post" action="/auth/start">
+          <input type="hidden" name="next" value={next} />
+          <button class="button">{t('Sign in with {service}', { service: outsideLabel() })}</button>
+        </form>
+      )}
+      {passwordsOn() && (
+        <form method="post" action="/sign-in" class="stack">
+          <input type="hidden" name="next" value={next} />
+          <Field name="name" label={t('Username or email')} value={name} required maxlength={254} autocomplete="username" />
+          <Field name="password" label={t('Password')} type="password" required maxlength={200} autocomplete="current-password" />
+          <button>{t('Sign in')}</button>
+          {mailReady(settings()) && <p><a href="/forgot">{t('Forgot your password?')}</a></p>}
+        </form>
+      )}
+      {signUpOn() && <p>{t('New here?')} <a href="/sign-up">{t('Create an account')}</a></p>}
+    </>
+  ), problem ? 401 : 200)
+
+  app.get('/sign-in', (c) => {
+    const next = web.localPath(c.req.query('next'))
+    return c.var.who.user ? c.redirect(next) : signInPage(c, next)
+  })
+  app.post('/sign-in', async (c) => {
+    if (!passwordsOn()) return web.notFound(c)
+    const f = await web.form(c)
+    const next = web.localPath(f.get('next'))
+    const from = web.address(c)
+    if (!web.limits.signIn.take(from)) return web.tooMany(c)
+    const account = await findAccount(sql, { name: f.get('name') })
+    if (!(await checkPassword(f.keep('password'), account?.passwordHash)) || !account) {
+      return signInPage(c, next, f.get('name'), t('Wrong name or password.'))
+    }
+    if (!account.confirmed) return signInPage(c, next, f.get('name'), t('Open the link in the email we sent you first.'))
+    web.limits.signIn.clear(from)
+    await web.startSession(c, account.id)
+    return c.redirect(next, 303)
+  })
+  app.post('/sign-out', async (c) => {
+    const token = web.cookie.get(c, 'session')
+    if (token) await endSession(sql, token)
+    web.cookie.clear(c, 'session')
+    return c.redirect('/', 303)
+  })
+
+  // Signing up with email
+
+  const signUpPage = (c: C, v: Record<string, string> = {}, problem?: string) =>
+    formPage(c, t('Create an account'), problem, (
+      <>
+        <Field name="username" label={t('Username')} value={v.username} required maxlength={30} autocomplete="username" help={t('Everyone can see it.')} />
+        <Field name="email" label={t('Email')} value={v.email} type="email" required maxlength={254} autocomplete="email" help={t('Only the admins can see it.')} />
+        <NewPassword />
+      </>
+    ), t('Create account'))
+
+  const checkMail = (c: C) => say(c, t('Check your email'), t('We have sent you a message. Open the link in it to continue.'))
+
+  app.get('/sign-up', (c) => (signUpOn() ? signUpPage(c) : web.notFound(c)))
+  app.post('/sign-up', async (c) => {
+    if (!signUpOn()) return web.notFound(c)
+    const f = await web.form(c)
+    const v = { ...f.values('username', 'email'), password: f.keep('password') }
+    const problem = credentialProblem(v)
+    if (problem) return signUpPage(c, v, problem)
+    if (!web.limits.mail.take(web.address(c))) return web.tooMany(c)
+    const existing = await findAccount(sql, { email: v.email })
+    if (existing?.confirmed) {
+      // The page says the same as for a new address, so it doesn't reveal who is a member.
+      await forum.mail({
+        to: existing.email,
+        subject: t('You already have an account at {name}', { name: settings().name }),
+        text: t('Someone tried to create an account with this address, but you already have one.\n\nSign in: {url}\n\nIf it wasn’t you, you can ignore this message.', { url: `${config.origin}/sign-in` }),
+      })
+      return checkMail(c)
+    }
+    if (existing) await sql`DELETE FROM users WHERE id = ${existing.id} AND email_confirmed_at IS NULL`
+    const id = await createUser(sql, { ...v, confirmed: false })
+    if (!id) return signUpPage(c, v, t('That username is taken.'))
+    const token = await createToken(sql, 'confirm', 3 * 24 * 60, id)
+    await forum.mail({
+      to: v.email,
+      subject: t('Confirm your account at {name}', { name: settings().name }),
+      text: t('Welcome, {username}!\n\nOpen this link and enter your password to finish: {url}\n\nIt works for three days. If you didn’t sign up, you can ignore this message.', { username: v.username, url: `${config.origin}/confirm/${token}` }),
+    })
+    return checkMail(c)
+  })
+
+  // The password is asked for again. Otherwise someone could sign up with another person's
+  // address and own password, and that person would confirm the account for them.
+  const confirmPage = (c: C, problem?: string) => formPage(c, t('Confirm your account'), problem,
+    <Field name="password" label={t('The password you chose')} type="password" required maxlength={200} autocomplete="current-password" />,
+    t('Confirm'))
+  const badLink = (c: C) => web.message(c, 404, t('This link no longer works'), t('It is too old or has been used. Ask for a new one.'))
+
+  app.get('/confirm/:token', async (c) => ((await findToken(sql, 'confirm', c.req.param('token'))) ? confirmPage(c) : badLink(c)))
+  app.post('/confirm/:token', async (c) => {
+    const token = await findToken(sql, 'confirm', c.req.param('token'))
+    const account = token && (await findAccount(sql, { id: token.userId! }))
+    if (!account) return badLink(c)
+    if (!web.limits.signIn.take(web.address(c))) return web.tooMany(c)
+    if (!(await checkPassword((await web.form(c)).keep('password'), account.passwordHash))) {
+      return confirmPage(c, t('That is not the password this account was made with. If you didn’t choose one, use “Forgot your password?” on the sign-in page.'))
+    }
+    if (!(await takeToken(sql, 'confirm', c.req.param('token')))) return badLink(c)
+    await sql`UPDATE users SET email_confirmed_at = now() WHERE id = ${account.id}`
+    await forum.memberJoined(account.id)
+    await web.startSession(c, account.id)
+    return c.redirect('/', 303)
+  })
+
+  // A forgotten password
+
+  app.get('/forgot', (c) => {
+    if (!mailReady(settings()) || !passwordsOn()) return web.notFound(c)
+    return formPage(c, t('Forgot your password?'), undefined,
+      <Field name="email" label={t('Email')} type="email" required maxlength={254} autocomplete="email" />, t('Send me a link'))
+  })
+  app.post('/forgot', async (c) => {
+    if (!mailReady(settings()) || !passwordsOn()) return web.notFound(c)
+    if (!web.limits.mail.take(web.address(c))) return web.tooMany(c)
+    const account = await findAccount(sql, { email: (await web.form(c)).get('email') })
+    if (account) await sendReset(account)
+    return say(c, t('Check your email'), t('If there is an account with that address, we have sent it a link.'))
+  })
+  async function sendReset(account: Account) {
+    const token = await createToken(sql, 'reset', 60, account.id)
+    await forum.mail({
+      to: account.email,
+      subject: t('Choose a new password at {name}', { name: settings().name }),
+      text: t('Open this link to choose a new password: {url}\n\nIt works for one hour. If you didn’t ask for it, you can ignore this message.', { url: `${config.origin}/reset/${token}` }),
+    })
+  }
+
+  const resetPage = (c: C, problem?: string) => formPage(c, t('Choose a new password'), problem, <NewPassword />, t('Save password'))
+  app.get('/reset/:token', async (c) => ((await findToken(sql, 'reset', c.req.param('token'))) ? resetPage(c) : badLink(c)))
+  app.post('/reset/:token', async (c) => {
+    const password = (await web.form(c)).keep('password')
+    if (!validPassword(password)) return resetPage(c, t('The password must have between 12 and 200 characters.'))
+    const token = await takeToken(sql, 'reset', c.req.param('token'))
+    if (!token) return badLink(c)
+    const before = await findAccount(sql, { id: token.userId! })
+    await setPassword(sql, token.userId!, password)
+    if (!before?.confirmed) await forum.memberJoined(token.userId!)
+    await web.startSession(c, token.userId!)
+    return c.redirect('/', 303)
+  })
+
+  // Signing in through an outside account service
+
+  app.post('/auth/start', async (c) => {
+    if (!outside.outsideReady(forum)) return web.notFound(c)
+    const f = await web.form(c)
+    const link = f.has('link') && !!c.var.who.user
+    try {
+      const { url, attempt } = await outside.begin(forum, web.localPath(f.get('next')), link)
+      web.cookie.set(c, 'attempt', JSON.stringify(attempt), 600)
+      // A redirect from a form counts as part of it, and form-action only allows this site.
+      return c.html(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"><title>…</title>`)
+    } catch (err) {
+      forum.report('outside sign-in', err)
+      return web.message(c, 500, t('Signing in failed'), t('The account service didn’t answer. Try again in a moment.'))
+    }
+  })
+
+  app.get('/auth/callback', async (c) => {
+    const saved = web.cookie.get(c, 'attempt')
+    if (!outside.outsideReady(forum) || !saved) return badLink(c)
+    web.cookie.clear(c, 'attempt')
+    let who: outside.Identity
+    let attempt: outside.Attempt
+    try {
+      attempt = JSON.parse(saved)
+      who = await outside.finish(forum, new URL(c.req.url).search, attempt)
+    } catch (err) {
+      forum.report('outside sign-in', err)
+      return web.message(c, 400, t('Signing in failed'), t('The account service didn’t accept the sign-in. Try again.'))
+    }
+    const [known] = await sql<{ userId: string }[]>`SELECT user_id AS "userId" FROM outside_accounts
+      WHERE issuer = ${who.issuer} AND subject = ${who.subject}`
+    const { user } = c.var.who
+    if (attempt.link && user) {
+      if (known && known.userId !== user.id) {
+        return web.message(c, 400, t('Already connected'), t('That account is connected to another member.'))
+      }
+      await sql`INSERT INTO outside_accounts (issuer, subject, user_id)
+        VALUES (${who.issuer}, ${who.subject}, ${user.id}) ON CONFLICT DO NOTHING`
+      return c.redirect('/account')
+    }
+    if (known) {
+      await web.startSession(c, known.userId)
+      return c.redirect(web.localPath(attempt.next))
+    }
+    if (!who.email || !who.emailVerified) {
+      return web.message(c, 400, t('Your email isn’t confirmed'), t('Confirm your email address at {service} first, then sign in again.', { service: outsideLabel() }))
+    }
+    // Never joined to an existing account by email alone: that would trust the outside
+    // service with every account here.
+    const existing = await findAccount(sql, { email: who.email })
+    if (existing?.confirmed) {
+      return web.message(c, 400, t('You already have an account'), t('Sign in with your password, then connect {service} under Account.', { service: outsideLabel() }))
+    }
+    const token = await createToken(sql, 'outside', 30, null, { ...who, next: attempt.next })
+    web.cookie.set(c, 'join', token, 1800)
+    return c.redirect('/join')
+  })
+
+  const joinPage = (c: C, username: string, problem?: string) => formPage(c, t('Choose a username'), problem,
+    <Field name="username" label={t('Username')} value={username} required maxlength={30} autocomplete="username" help={t('Everyone can see it.')} />,
+    t('Join'))
+  app.get('/join', async (c) => {
+    const pending = await findToken<outside.Identity>(sql, 'outside', web.cookie.get(c, 'join') ?? '')
+    if (!pending) return badLink(c)
+    const suggestion = pending.data.name.normalize('NFKC').replace(/[^\p{L}\p{N}_-]+/gu, '').slice(0, 30)
+    return joinPage(c, suggestion)
+  })
+  app.post('/join', async (c) => {
+    const cookie = web.cookie.get(c, 'join') ?? ''
+    const pending = await findToken<outside.Identity & { next: string }>(sql, 'outside', cookie)
+    if (!pending) return badLink(c)
+    const username = (await web.form(c)).get('username')
+    if (!validUsername(username)) return joinPage(c, username, t('A username is 2 to 30 letters, numbers, - or _.'))
+    const { issuer, subject, email } = pending.data
+    const id = await sql.begin(async (tx) => {
+      // The address is proven now, so an unfinished sign-up with it gives way.
+      await tx`DELETE FROM users WHERE lower(email) = lower(${email}) AND email_confirmed_at IS NULL`
+      const id = await createUser(tx, { username, email, password: null, confirmed: true })
+      if (!id || !(await takeToken(tx, 'outside', cookie))) return null
+      await tx`INSERT INTO outside_accounts (issuer, subject, user_id) VALUES (${issuer}, ${subject}, ${id})`
+      return id
+    })
+    if (!id) return joinPage(c, username, (await usernameTaken(sql, username)) ? t('That username is taken.') : t('That didn’t work. Sign in again.'))
+    web.cookie.clear(c, 'join')
+    await forum.memberJoined(id)
+    await web.startSession(c, id)
+    return c.redirect(web.localPath(pending.data.next), 303)
+  })
+
+  // Your own account
+
+  const accountPage = async (c: C, problem?: string, notice?: string) => {
+    const user = c.var.who.user!
+    const connected = (await sql`SELECT 1 FROM outside_accounts WHERE user_id = ${user.id} AND issuer LIKE ${`${settings().oidcIssuer.replace(/\/$/, '')}%`}`).length > 0
+    return web.page(c, t('Account'), (
+      <>
+        <h1>{t('Account')}</h1>
+        <Problem text={problem} />
+        <Notice text={notice} />
+        <p>{t('Signed in as {username}, with {email}.', { username: user.username, email: user.email })}</p>
+        {outside.outsideReady(forum) && (
+          <>
+            <h2>{outsideLabel()}</h2>
+            {connected ? <p>{t('Connected. You can sign in with it.')}</p> : (
+              <form method="post" action="/auth/start">
+                <input type="hidden" name="link" value="yes" />
+                <button class="button">{t('Connect {service}', { service: outsideLabel() })}</button>
+              </form>
+            )}
+          </>
+        )}
+        {user.hasPassword && passwordsOn() && (
+          <>
+            <h2>{t('Change password')}</h2>
+            <form method="post" action="/account/password" class="stack">
+              <Field name="current" label={t('Current password')} type="password" required maxlength={200} autocomplete="current-password" />
+              <NewPassword label={t('New password (at least 12 characters)')} />
+              <button>{t('Change password')}</button>
+            </form>
+          </>
+        )}
+      </>
+    ), problem ? 400 : 200)
+  }
+  app.get('/account', (c) => (c.var.who.user ? accountPage(c) : web.toSignIn(c)))
+  app.post('/account/password', async (c) => {
+    const { user } = c.var.who
+    if (!user || !passwordsOn()) return web.notFound(c)
+    const f = await web.form(c)
+    if (!web.limits.signIn.take(`account ${user.id}`)) return web.tooMany(c)
+    const account = await findAccount(sql, { id: user.id })
+    if (!(await checkPassword(f.keep('current'), account?.passwordHash))) return accountPage(c, t('The current password is wrong.'))
+    if (!validPassword(f.keep('password'))) return accountPage(c, t('The password must have between 12 and 200 characters.'))
+    await setPassword(sql, user.id, f.keep('password'))
+    await web.startSession(c, user.id)
+    return accountPage(c, undefined, t('Your password is changed, and other devices are signed out.'))
+  })
+
+  // Profiles
+
+  app.get('/u/:username', async (c) => {
+    const member = await findMember(sql, { username: c.req.param('username') })
+    if (!member) return web.notFound(c)
+    const visible = (await listSections(sql)).filter((s) => c.var.who.can('section.view', s.id)).map((s) => s.id)
+    const topics = await newestTopics(sql, { sections: visible, authorId: member.id, limit: 10 })
+    const added = await sql<{ groupId: string }[]>`SELECT group_id AS "groupId" FROM user_groups WHERE user_id = ${member.id}`
+    const groups = forum.permissions.groupsOf(added.map((g) => g.groupId)).filter((g) => g.system !== 'members')
+    const [extra] = await forum.ext.slot('profile', [member], web.slotContext(c))
+    return web.page(c, member.username, (
+      <>
+        <h1>{member.username}</h1>
+        <p class="meta">
+          {t('Joined')} <Time at={member.createdAt} day />{groups.map((g) => <> <span class="tag">{g.name}</span></>)}
+        </p>
+        {extra}
+        <h2>{t('Latest topics')}</h2>
+        {topics.length ? <ul>{topics.map((x) => <li><a href={topicPath(x)}>{x.title}</a></li>)}</ul> : <p>{t('None yet.')}</p>}
+      </>
+    ))
+  })
+}

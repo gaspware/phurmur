@@ -1,0 +1,112 @@
+import { hashPassword, hashToken, newToken } from '../core/crypto.ts'
+import type { Db, Sql } from '../db/client.ts'
+import type { Member } from '../extensions/api.ts'
+
+export const SESSION_DAYS = 30
+/** Letters and numbers of any language, - and _. */
+export const validUsername = (name: string) => /^[\p{L}\p{N}_-]{2,30}$/u.test(name)
+export const validEmail = (email: string) => email.length <= 254 && /^[^\s@<>"]+@[^\s@<>"]+$/.test(email)
+export const validPassword = (password: string) => password.length >= 12 && password.length <= 200
+
+export type SessionUser = Member & { email: string; hasPassword: boolean; groups: string[] }
+export type Account = Member & { email: string; confirmed: boolean; passwordHash: string | null }
+
+export async function findMember(db: Db, by: { id: string } | { username: string }): Promise<Member | null> {
+  const [row] = await db<Member[]>`
+    SELECT id, username, created_at AS "createdAt" FROM users
+    WHERE email_confirmed_at IS NOT NULL AND ${'id' in by ? db`id = ${by.id}` : db`lower(username) = lower(${by.username})`}`
+  return row ?? null
+}
+
+/** Finds an account by id, email, or by what someone typed as their name when signing in. */
+export async function findAccount(db: Db, by: { id: string } | { email: string } | { name: string }): Promise<Account | null> {
+  const where = 'id' in by ? db`id = ${by.id}`
+    : 'email' in by ? db`lower(email) = lower(${by.email})`
+    // A username can't contain @, so only one of the two can match.
+    : db`lower(username) = lower(${by.name}) OR lower(email) = lower(${by.name})`
+  const [row] = await db<Account[]>`
+    SELECT id, username, created_at AS "createdAt", email, email_confirmed_at IS NOT NULL AS confirmed,
+      password_hash AS "passwordHash"
+    FROM users WHERE ${where} LIMIT 1`
+  return row ?? null
+}
+
+export const usernameTaken = async (db: Db, username: string) =>
+  (await db`SELECT 1 FROM users WHERE lower(username) = lower(${username})`).length > 0
+
+/** Creates an account. Null when the username or email was taken in the meantime. */
+export async function createUser(
+  db: Db, input: { username: string; email: string; password: string | null; confirmed: boolean },
+): Promise<string | null> {
+  const hash = input.password === null ? null : await hashPassword(input.password)
+  const [row] = await db<{ id: string }[]>`
+    INSERT INTO users (username, email, password_hash, email_confirmed_at)
+    VALUES (${input.username}, ${input.email}, ${hash}, ${input.confirmed ? new Date() : null})
+    ON CONFLICT DO NOTHING RETURNING id`
+  return row?.id ?? null
+}
+
+export async function setPassword(sql: Sql, userId: string, password: string) {
+  const hash = await hashPassword(password)
+  await sql.begin(async (tx) => {
+    // A reset link reached the person by email, so it confirms the address too.
+    await tx`UPDATE users SET password_hash = ${hash}, email_confirmed_at = coalesce(email_confirmed_at, now()) WHERE id = ${userId}`
+    await tx`DELETE FROM sessions WHERE user_id = ${userId}`
+    await tx`DELETE FROM tokens WHERE user_id = ${userId}`
+  })
+}
+
+// Sessions
+
+export async function createSession(db: Db, userId: string): Promise<string> {
+  const token = newToken()
+  await db`INSERT INTO sessions (token_hash, user_id, expires_at)
+    VALUES (${hashToken(token)}, ${userId}, now() + ${SESSION_DAYS} * interval '1 day')`
+  return token
+}
+
+export async function findSession(db: Db, token: string): Promise<SessionUser | null> {
+  const [user] = await db<SessionUser[]>`
+    SELECT u.id, u.username, u.email, u.created_at AS "createdAt", u.password_hash IS NOT NULL AS "hasPassword",
+      ARRAY(SELECT group_id FROM user_groups WHERE user_id = u.id) AS groups
+    FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now()`
+  return user ?? null
+}
+
+export const endSession = (db: Db, token: string) => db`DELETE FROM sessions WHERE token_hash = ${hashToken(token)}`
+
+// Links that work once
+
+type Purpose = 'confirm' | 'reset' | 'outside'
+export type Token<T> = { userId: string | null; data: T }
+
+export async function createToken(db: Db, purpose: Purpose, minutes: number, userId: string | null, data: object = {}) {
+  const token = newToken()
+  await db`INSERT INTO tokens (token_hash, purpose, user_id, data, expires_at)
+    VALUES (${hashToken(token)}, ${purpose}, ${userId}, ${db.json(data as any)}, now() + ${minutes} * interval '1 minute')`
+  return token
+}
+export async function findToken<T = unknown>(db: Db, purpose: Purpose, token: string): Promise<Token<T> | null> {
+  const [row] = await db<Token<T>[]>`SELECT user_id AS "userId", data FROM tokens
+    WHERE token_hash = ${hashToken(token)} AND purpose = ${purpose} AND expires_at > now()`
+  return row ?? null
+}
+/** Uses the link up. Null when it is unknown, too old or already used. */
+export async function takeToken<T = unknown>(db: Db, purpose: Purpose, token: string): Promise<Token<T> | null> {
+  const [row] = await db<Token<T>[]>`DELETE FROM tokens
+    WHERE token_hash = ${hashToken(token)} AND purpose = ${purpose} AND expires_at > now()
+    RETURNING user_id AS "userId", data`
+  return row ?? null
+}
+
+/** Runs every hour. Unconfirmed sign-ups go after three days, which frees the username. */
+export async function cleanUp(sql: Sql) {
+  await sql`DELETE FROM sessions WHERE expires_at < now()`
+  await sql`DELETE FROM tokens WHERE expires_at < now()`
+  await sql`DELETE FROM users WHERE email_confirmed_at IS NULL AND created_at < now() - interval '3 days'`
+  await sql`DELETE FROM jobs WHERE run_at < now() - interval '30 days'`
+  await sql`DELETE FROM log WHERE at < now() - interval '30 days'`
+}
+
+export const hasUsers = async (db: Db) => (await db`SELECT 1 FROM users LIMIT 1`).length > 0
