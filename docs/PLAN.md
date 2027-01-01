@@ -12,7 +12,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 6. **0.6 Everyday use** (done): editing, quotes, mentions, images and avatars, drafts, search, unread markers, notifications, RSS.
 7. **0.7 Included extensions** (done): reactions, polls, and finding, installing and updating extensions and themes from a marketplace, with checksums.
 8. **0.8 Running it** (done): setup guide, news about new versions, a backup before each upgrade, backup and restore, download or delete my data, security review.
-9. **0.9 Usability and design**: the forum feels modern, easy and intuitive, on a phone as well as a computer. The admin chooses how sections and subsections are listed: classic list, cards, compact, or grouped under headings. Topic lists get the same kind of choice. Posts are written in a visual editor that shows the text as it will be published, with buttons for headings, bold, lists, links, quotes, code, tables and images. Posts stay stored as Markdown, and the plain text box stays for those who prefer it or have no JavaScript.
+9. **0.9 Usability and design** (done): the forum feels modern, easy and intuitive, on a phone as well as a computer. The admin chooses how sections and subsections are listed: classic list, cards, compact, or grouped under headings. Topic lists get the same kind of choice. Posts are written in a visual editor that shows the text as it will be published, with buttons for headings, bold, lists, links, quotes, code, tables and images. Posts stay stored as Markdown, and the plain text box stays for those who prefer it or have no JavaScript.
 10. **0.10 Beta**: the first real community opens on it.
 11. **1.0.0**: the extension API and theme format are fixed.
 
@@ -28,6 +28,9 @@ Later: private messages, badges, live updates, push notifications, paid extensio
 - **An outside account is never joined to an existing member by email alone.** The member signs in first and connects it.
 - **Passwords use scrypt from Node.js itself**, so there is no native package to build.
 - **Posts are stored as Markdown** and turned into HTML when read, so a fix to the renderer also covers old posts.
+- **The visual editor writes Markdown.** It is ProseMirror, which is built for this and works on phones. The text box under it stays the real form field, so writing works without it. A test checks that opening and saving a post keeps what the page shows.
+- **How lists look belongs to the look**, so a theme can choose it, the admin can change it, and the preview shows it.
+- **A section has an emoji and one of eight colours**, not a picture, so it is quick to set up and fits every theme.
 - **Posts only show uploaded images.** One from another site would reveal every reader's address to that site, so it becomes a link.
 - **Uploaded pictures lose their hidden notes**, such as where they were taken. The server never decodes a picture, so it needs no image library. Browsers make large ones smaller before sending.
 - **Uploads have random addresses** and no check on who opens them. Hiding a post doesn't hide its image from someone who has the address; deleting it for good does.

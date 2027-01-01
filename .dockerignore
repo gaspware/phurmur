@@ -5,3 +5,4 @@ dist
 test
 docs
 data
+public/editor.js

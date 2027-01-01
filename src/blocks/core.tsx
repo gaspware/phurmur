@@ -6,16 +6,15 @@ import { t, tn } from '../core/i18n.ts'
 import { renderMarkdown } from '../core/markdown.ts'
 import type { BlockContext } from '../extensions/api.ts'
 import * as q from '../forum/queries.ts'
-import { unreadSections } from '../forum/reading.ts'
-import { SectionList } from '../forum/parts.tsx'
+import { sectionList, topicList, type SectionStyle, type TopicStyle } from '../forum/parts.tsx'
 import { memberCounts, newMembers, onlineMembers } from '../members/queries.ts'
 import type { Env } from '../web/context.tsx'
-import { Author, Time } from '../web/parts.tsx'
+import { Author, Avatar, Time } from '../web/parts.tsx'
 import type { BlockField, BlockInfo, Variant } from './types.ts'
 
 export type CoreBlock = BlockInfo & {
   category: string
-  render: (data: Record<string, any>, context: Omit<BlockContext, 'slots'> & { slots: Record<string, Child[]>; c: Context<Env> }) => Child | Promise<Child>
+  render: (data: Record<string, any>, context: Omit<BlockContext, 'slots'> & { slots: Record<string, Child[]>; c: Context<Env>; variants: Record<string, string> }) => Child | Promise<Child>
 }
 
 /** The blocks that come with Phurmur. Their names are part of the theme format. */
@@ -38,27 +37,41 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
   const within = async (c: Context<Env>, section: string) =>
     (await visible(c)).filter((s) => !section || s.id === section || s.parentId === section).map((s) => s.id)
 
-  const TopicList = ({ title, topics }: { title: string; topics: q.Topic[] }) => (
-    <section class="panel">
-      {title && <h2>{title}</h2>}
-      <ul class="lines">
-        {topics.map((x) => (
-          <li>
-            <a href={q.topicPath(x)}>{x.title}</a>
-            <p class="meta"><Author name={x.author} /> · {tn('{n} reply', '{n} replies', x.replyCount)} · <Time at={x.lastPostAt} day /></p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
+  /** The look of lists set for the whole forum, unless the block says otherwise. */
+  const styleOf = <K extends 'sections' | 'topics'>(c: Context<Env>, kind: K, chosen?: string) =>
+    (chosen && chosen !== 'forum' ? chosen : (c.get('draft')?.look ?? forum.themes.look)[kind])
+  const Lines = async ({ title, topics }: { title: string; topics: q.Topic[] }) => {
+    const more = await q.topicExtras(sql, topics.map((x) => x.id), false)
+    return (
+      <section class="panel">
+        {title && <h2>{title}</h2>}
+        <ul class="lines">
+          {topics.map((x) => (
+            <li>
+              <Avatar name={x.author} src={more.get(x.id)?.avatar ?? null} />
+              <div>
+                <a href={q.topicPath(x)}>{x.title}</a>
+                <p class="meta"><Author name={x.author} /> · {tn('{n} reply', '{n} replies', x.replyCount)} · <Time at={x.lastPostAt} /></p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
   const topicBlock = (
     slug: string, name: string, description: string, fields: BlockField[], find: (data: Record<string, any>) => Partial<Parameters<typeof q.findTopics>[1]>,
   ): CoreBlock => ({
     slug, name, description, category: community,
-    schema: { fields: [title(name), limit(5), text('section', t('Only from this section'), { type: 'section' }), ...fields] },
-    render: async (data, { c }) => {
+    schema: {
+      fields: [title(name), limit(5), text('section', t('Only from this section'), { type: 'section' }), ...fields],
+      variants: [pick('list', t('Show as'), { lines: t('Short lines'), list: t('List'), cards: t('Cards'), compact: t('Compact') })],
+    },
+    render: async (data, { c, variants }) => {
       const topics = await q.findTopics(sql, { sections: await within(c, data.section), limit: data.limit, ...find(data) })
-      return topics.length ? <TopicList title={data.title} topics={topics} /> : null
+      if (!topics.length) return null
+      if (!variants.list || variants.list === 'lines') return <Lines title={data.title} topics={topics} />
+      return <section>{data.title && <h2>{data.title}</h2>}{await topicList(sql, c, { topics, sections: await visible(c), style: styleOf(c, 'topics', variants.list) as TopicStyle })}</section>
     },
   })
   const Links = ({ links }: { links: { label: string; url: string }[] }) => <>{links.map((l) => <a href={l.url}>{l.label}</a>)}</>
@@ -81,14 +94,17 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
   return [
     {
       slug: 'sections', name: t('Section list'), category: community, description: t('All sections people can see'),
-      schema: { fields: [title('')] },
-      render: async ({ title }, { c }) => {
+      schema: {
+        fields: [title('')],
+        variants: [pick('list', t('Show as'), { forum: t('As set under Look'), list: t('Classic list'), cards: t('Cards'), compact: t('Compact'), grouped: t('Grouped under headings') })],
+      },
+      render: async ({ title }, { c, variants }) => {
         const all = await visible(c)
         const top = all.filter((s) => !all.some((x) => x.id === s.parentId))
         return (
           <>
             {title && <h2>{title}</h2>}
-            {top.length ? <SectionList sections={top} all={all} unread={await unreadSections(sql, c.var.who.user?.id)} /> : <p>{t('There is nothing here for you to see yet.')}</p>}
+            {top.length ? await sectionList(sql, c, { sections: top, all, style: styleOf(c, 'sections', variants.list) as SectionStyle }) : <p>{t('There is nothing here for you to see yet.')}</p>}
           </>
         )
       },

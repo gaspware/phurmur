@@ -42,7 +42,8 @@ function fit() {
   Object.assign(frame.style, { width: `${wide}px`, height: `${height / scale}px`, transform: `scale(${scale})` })
 }
 
-const address = () => `${data.url}?preview=${guest ? 'guest' : 'me'}`
+let onPage = ''
+const address = () => `${onPage || data.url}?preview=${guest ? 'guest' : 'me'}`
 
 /** Shows the page again. Replaces the contents instead of reloading, so it doesn't flicker or jump. */
 export async function refresh() {
@@ -83,6 +84,10 @@ export function startPreview() {
   }, label)
   tools.append(size(t('Computer'), false), size(t('Phone'), true), h('label', { class: 'check' },
     h('input', { type: 'checkbox', change: (e) => { guest = e.target.checked; refresh() } }), ` ${t('As a visitor')}`))
+  if (data.pages?.length > 1) {
+    tools.append(h('select', { 'aria-label': t('Page'), change: (e) => { onPage = e.target.value; refresh() } },
+      data.pages.map(({ label, url }) => h('option', { value: url }, label))))
+  }
   frame.addEventListener('load', () => {
     const doc = frame.contentDocument
     // Clicks choose a block instead of leaving the page.

@@ -204,7 +204,7 @@ export function moderationRoutes(app: App, web: Web) {
                   {l.topicId ? <a href={`/t/${l.topicId}`}>{l.subject}</a> : ['warn', 'suspend', 'unsuspend'].includes(l.action) && l.username ? <Author name={l.username} /> : l.subject}
                   {l.detail && <p class="meta">{l.detail}</p>}
                 </div>
-                <p class="meta"><Time at={l.at} /></p>
+                <p class="meta"><Time at={l.at} exact /></p>
               </li>
             ))}
           </ul>

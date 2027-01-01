@@ -2,12 +2,14 @@ import { t } from '../core/i18n.ts'
 import { mailReady, sendMail } from '../core/mail.ts'
 import type { Group, PermissionDef } from '../core/permissions.ts'
 import { capabilities } from '../extensions/manifest.ts'
-import { listSections, findSection, slugify } from '../forum/queries.ts'
+import { isIcon, sectionColours, SectionIcon } from '../forum/parts.tsx'
+import { listSections, findSection, slugify, type SectionSummary } from '../forum/queries.ts'
 import { NEWCOMER_POSTS } from '../moderation/check.ts'
 import { deleteMember } from '../members/data.ts'
 import { findAccount } from '../members/queries.ts'
 import { callbackUrl, outsideReady } from '../members/outside.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
+import { Icon } from '../web/icons.tsx'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import { FromMarket, MarketLink } from './marketplace.tsx'
 import { MailFields, saveMail } from './mail.tsx'
@@ -74,6 +76,10 @@ export function adminRoutes(app: App, web: Web) {
 
   // Sections
 
+  const colourNames = (): Record<(typeof sectionColours)[number], string> => ({
+    red: t('Red'), orange: t('Orange'), yellow: t('Yellow'), green: t('Green'), teal: t('Teal'), blue: t('Blue'), purple: t('Purple'), pink: t('Pink'),
+  })
+
   const SectionFields = ({ v, sections, self }: { v: Record<string, string>; sections: { id: string; name: string; parentId: string | null }[]; self?: string }) => (
     <>
       <Field name="name" label={t('Name')} value={v.name} required maxlength={60} />
@@ -83,16 +89,23 @@ export function adminRoutes(app: App, web: Web) {
         <option value="">{t('Nothing, it is a main section')}</option>
         {sections.filter((s) => !s.parentId && s.id !== self).map((s) => <option value={s.id} selected={v.parent === s.id}>{s.name}</option>)}
       </select>
-      <Field name="position" label={t('Place in the list')} type="number" value={v.position} help={t('Lower numbers come first.')} />
+      <Field name="icon" label={t('Icon')} value={v.icon} maxlength={30} placeholder="💡" help={t('One emoji or two letters. Optional.')} />
+      <label for="colour">{t('Colour')}</label>
+      <select id="colour" name="colour">
+        <option value="">{t('The forum’s own')}</option>
+        {Object.entries(colourNames()).map(([value, label]) => <option value={value} selected={v.colour === value}>{label}</option>)}
+      </select>
     </>
   )
-  type SectionInput = Record<'name' | 'description' | 'parent' | 'position', string>
+  const sectionFields = ['name', 'description', 'parent', 'icon', 'colour'] as const
+  type SectionInput = Record<(typeof sectionFields)[number], string>
   const sectionProblem = async (v: SectionInput, self?: string) => {
     const all = await listSections(sql)
     const slug = slugify(v.name)
     return !slug || v.name.length > 60 ? t('Give the section a name with at least one letter a–z or a number, at most 60 characters.')
       : v.description.length > 200 ? t('The description is too long.')
-      : !/^-?\d{0,6}$/.test(v.position) ? t('The place must be a number.')
+      : !isIcon(v.icon) ? t('The icon must be one emoji or at most two letters.')
+      : v.colour && !(sectionColours as readonly string[]).includes(v.colour) ? t('Choose a colour from the list.')
       : all.some((s) => s.slug === slug && s.id !== self) ? t('There is already a section with that name.')
       : v.parent && !all.some((s) => s.id === v.parent && !s.parentId && s.id !== self) ? t('That section can’t hold others.')
       : v.parent && all.some((s) => s.parentId === self) && self ? t('This section holds others, so it can’t be inside one.')
@@ -101,16 +114,25 @@ export function adminRoutes(app: App, web: Web) {
 
   const sectionsPage = async (c: C, v: Record<string, string> = {}, problem?: string) => {
     const all = await listSections(sql)
+    const Row = ({ s, at, of }: { s: SectionSummary; at: number; of: number }) => (
+      <li class={s.parentId ? 'inside' : undefined}>
+        <SectionIcon section={s} />
+        <div class="what"><a href={`/admin/sections/${s.id}`}>{s.name}</a></div>
+        <form method="post" action={`/admin/sections/${s.id}/order`} class="row">
+          <button class="icon" name="way" value="up" disabled={at === 0} aria-label={t('Move {block} up', { block: s.name })}><Icon name="up" /></button>
+          <button class="icon" name="way" value="down" disabled={at === of - 1} aria-label={t('Move {block} down', { block: s.name })}><Icon name="down" /></button>
+        </form>
+      </li>
+    )
     return show(c, t('Sections'), (
       <>
-        <ul>
-          {all.filter((s) => !s.parentId).map((s) => (
-            <li>
-              <a href={`/admin/sections/${s.id}`}>{s.name}</a>
-              {all.some((x) => x.parentId === s.id) && (
-                <ul>{all.filter((x) => x.parentId === s.id).map((x) => <li><a href={`/admin/sections/${x.id}`}>{x.name}</a></li>)}</ul>
-              )}
-            </li>
+        <p>{t('How they are listed is under')} <a href="/admin/look">{t('Look')}</a>.</p>
+        <ul class="list order">
+          {all.filter((s) => !s.parentId).map((s, i, mains) => (
+            <>
+              <Row s={s} at={i} of={mains.length} />
+              {all.filter((x) => x.parentId === s.id).map((x, j, inside) => <Row s={x} at={j} of={inside.length} />)}
+            </>
           ))}
         </ul>
         <h2>{t('New section')}</h2>
@@ -120,14 +142,32 @@ export function adminRoutes(app: App, web: Web) {
   }
   app.get('/admin/sections', (c) => sectionsPage(c))
   app.post('/admin/sections', async (c) => {
-    const v = (await web.form(c)).values('name', 'description', 'parent', 'position')
+    const v = (await web.form(c)).values(...sectionFields)
     const problem = await sectionProblem(v)
     if (problem) return sectionsPage(c, v, problem)
-    await sql`INSERT INTO sections (slug, name, description, parent_id, position)
-      VALUES (${slugify(v.name)}, ${v.name}, ${v.description}, ${v.parent || null},
-        ${v.position ? Number(v.position) : sql`(SELECT coalesce(max(position), 0) + 1 FROM sections)`})`
+    await sql`INSERT INTO sections (slug, name, description, parent_id, icon, colour, position)
+      VALUES (${slugify(v.name)}, ${v.name}, ${v.description}, ${v.parent || null}, ${v.icon}, ${v.colour},
+        (SELECT coalesce(max(position), 0) + 1 FROM sections))`
     await permissions.load(sql)
     return saved(c, '/admin/sections')
+  })
+
+  app.post(`/admin/sections/:id${ID}/order`, async (c) => {
+    const id = c.req.param('id')
+    const up = (await web.form(c)).get('way') === 'up'
+    await sql.begin(async (tx) => {
+      const all = await listSections(tx)
+      const parent = all.find((s) => s.id === id)?.parentId
+      const beside = all.filter((s) => s.parentId === parent).map((s) => s.id)
+      const at = beside.indexOf(id)
+      const to = at + (up ? -1 : 1)
+      if (at < 0 || to < 0 || to >= beside.length) return
+      ;[beside[at], beside[to]] = [beside[to]!, beside[at]!]
+      // Main sections and those inside them are sorted apart, so their numbers may overlap.
+      await tx`UPDATE sections s SET position = o.n FROM unnest(${beside}::bigint[]) WITH ORDINALITY o (id, n) WHERE o.id = s.id`
+    })
+    await permissions.load(sql)
+    return c.redirect('/admin/sections', 303)
   })
 
   const sectionPage = async (c: C, id: string, v?: Record<string, string>, problem?: string) => {
@@ -137,7 +177,7 @@ export function adminRoutes(app: App, web: Web) {
       <>
         <form method="post" class="stack">
           <SectionFields self={s.id} sections={await listSections(sql)}
-            v={v ?? { name: s.name, description: s.description, parent: s.parentId ?? '', position: String(s.position) }} />
+            v={v ?? { name: s.name, description: s.description, parent: s.parentId ?? '', icon: s.icon, colour: s.colour }} />
           <button>{t('Save')}</button>
         </form>
         <h2>{t('Who can do what')}</h2>
@@ -157,11 +197,11 @@ export function adminRoutes(app: App, web: Web) {
   app.get(`/admin/sections/:id${ID}`, (c) => sectionPage(c, c.req.param('id')))
   app.post(`/admin/sections/:id${ID}`, async (c) => {
     const id = c.req.param('id')
-    const v = (await web.form(c)).values('name', 'description', 'parent', 'position')
+    const v = (await web.form(c)).values(...sectionFields)
     const problem = await sectionProblem(v, id)
     if (problem) return sectionPage(c, id, v, problem)
     await sql`UPDATE sections SET slug = ${slugify(v.name)}, name = ${v.name}, description = ${v.description},
-      parent_id = ${v.parent || null}, position = ${Number(v.position)} WHERE id = ${id}`
+      parent_id = ${v.parent || null}, icon = ${v.icon}, colour = ${v.colour} WHERE id = ${id}`
     await permissions.load(sql)
     return saved(c, `/admin/sections/${id}`)
   })
@@ -513,7 +553,7 @@ export function adminRoutes(app: App, web: Web) {
         {log.length > 0 && (
           <>
             <h2>{t('Log')}</h2>
-            <ul class="log">{log.map((l) => <li><Time at={l.at} /> {l.message}</li>)}</ul>
+            <ul class="log">{log.map((l) => <li><Time at={l.at} exact /> {l.message}</li>)}</ul>
           </>
         )}
         <h2>{t('Remove')}</h2>

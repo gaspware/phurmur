@@ -16,6 +16,8 @@ Self-hosted community platform: TypeScript, Hono, PostgreSQL. The build order an
 - Forms for writing come from `createWriting` in `src/forum/writing.tsx`. Turn posts into HTML with `renderBodies`, and tell members about things through `src/members/notices.ts`, which checks who may see the section.
 - Text people read goes through `t()` or `tn()`, with the English text as the key.
 - Reading and writing must work without JavaScript. `public/write.js` only adds to buttons that work without it. The layout editor and previews in `public/*.js` do need it, and their text goes in `src/admin/texts.ts`. The Content-Security-Policy forbids inline styles and scripts.
+- `src/editor/` is the visual editor. It runs in the browser and is bundled into `public/editor.js` by `npm run build:editor`, which isn't in git. Anything Markdown can do in a post must survive `toDoc` and `toMarkdown` (test/editor.test.ts). Its text goes in `src/forum/texts.ts`.
+- Lists of sections and topics come from `sectionList` and `topicList` in `src/forum/parts.tsx`, which know all the styles. Use them instead of a list of your own.
 - Nothing specific to Gaspware in the code. Use the settings.
 - Forms are POST and answer with a 303. The CSRF check compares with `BASE_URL`.
 - New dependencies need a good reason and a licence that fits MPL 2.0.

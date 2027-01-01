@@ -72,13 +72,15 @@ export function designRoutes(app: App, web: Web) {
     const input = { ...Object.fromEntries(names.map((n) => [n, f.get(n)])), light: side('light'), dark: side('dark') }
     return { look: joinLooks(themes.look, readLook(input)), css: f.get('css') }
   }
-  const lookPage = (c: C, look: Look = themes.look, css = themes.css, problem?: string) => {
+  const lookPage = async (c: C, look: Look = themes.look, css = themes.css, problem?: string) => {
     const label = {
       mode: t('Light or dark'), header: t('Header'), size: t('Text size'), corners: t('Corners'), spacing: t('Spacing'), width: t('Page width'),
+      sections: t('Lists of sections'), topics: t('Lists of topics'),
     }
     const option: Record<string, string> = {
       auto: t('What the visitor’s device uses'), light: t('Always light'), dark: t('Always dark'), accent: t('Accent colour'), panel: t('Like the page'),
       small: t('Small'), normal: t('Normal'), large: t('Large'), none: t('None'), medium: t('Medium'), compact: t('Compact'), roomy: t('Roomy'), narrow: t('Narrow'), wide: t('Wide'),
+      list: t('Classic list'), cards: t('Cards'), grouped: t('Grouped under headings'),
     }
     const colour = {
       background: t('Background'), panel: t('Boxes'), text: t('Text'), quiet: t('Quiet text'), line: t('Lines'), link: t('Links'),
@@ -98,6 +100,7 @@ export function designRoutes(app: App, web: Web) {
           <form method="post" class="stack" id="look">
             <Field name="accent" label={t('Accent colour')} type="color" value={look.accent} />
             <Choice name="header" />
+            <Choice name="sections" /><Choice name="topics" />
             <Choice name="mode" />
             {(['light', 'dark'] as const).map((mode) => (
               <fieldset>
@@ -116,7 +119,7 @@ export function designRoutes(app: App, web: Web) {
           <form method="post" action="/admin/look/reset"><button class="button quiet">{t('Go back to the theme’s own look')}</button></form>
         </div>
         <Preview />
-        <Data value={{ url: '/', texts: editorTexts() }} />
+        <Data value={{ url: '/', pages: await previewPages(c), texts: editorTexts() }} />
         <script type="module" src={`/look-editor.js?v=${version}`}></script>
       </div>
     ), problem)
@@ -164,12 +167,17 @@ export function designRoutes(app: App, web: Web) {
     return page && { key, name: page.title, areas: ownAreas, page }
   }
   /** An address where the layout can be seen. */
-  const exampleOf = async (c: C, { key, page }: Target): Promise<string | null> => {
+  const exampleOf = async (c: C, key: string, page?: OwnPage): Promise<string | null> => {
     if (page) return `/p/${page.slug}`
     if (key === 'profile') return `/u/${encodeURIComponent(c.var.who.user!.username)}`
     if (key === 'topic') return findTopics(sql, { limit: 1 }).then(([x]) => (x ? topicPath(x) : null))
     if (key === 'section') return listSections(sql).then(([s]) => (s ? `/s/${s.slug}` : null))
     return '/'
+  }
+  /** The kinds of pages to see a look on. */
+  const previewPages = async (c: C) => {
+    const pages = [[t('Front page'), '/'], [t('A section'), await exampleOf(c, 'section')], [t('A topic'), await exampleOf(c, 'topic')]] as const
+    return pages.filter(([, url]) => url).map(([label, url]) => ({ label, url }))
   }
   const parseLayout = (text: string, target: Target): Layout => {
     let input: unknown
@@ -203,7 +211,7 @@ export function designRoutes(app: App, web: Web) {
           </form>
         )}
         <Data value={{
-          save: `/admin/layout/${key}`, url: await exampleOf(c, target),
+          save: `/admin/layout/${key}`, url: await exampleOf(c, key, page),
           areas: target.areas.map((id) => ({ id, name: names[id] })), layout: blocks.clean(readLayout(layout, target.areas)),
           types: blocks.describe(), images: await images.list(), sections: (await listSections(sql)).map(({ id, name }) => ({ id, name })), texts: editorTexts(),
         }} />

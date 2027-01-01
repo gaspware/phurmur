@@ -1,6 +1,6 @@
 {
   "name": "phurmur",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Self-hosted community platform with extensions and themes",
   "license": "MPL-2.0",
@@ -10,11 +10,12 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "dev": "npm run build:editor && tsx watch --env-file-if-exists=.env src/main.ts",
+    "build": "tsc -p tsconfig.build.json && npm run build:editor",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "build:editor": "node scripts/build-editor.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
@@ -29,7 +30,20 @@
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.20.8",
     "@types/nodemailer": "^8.0.2",
+    "esbuild": "^0.28.2",
     "jose": "^6.3.1",
+    "prosemirror-commands": "^1.7.3",
+    "prosemirror-dropcursor": "^1.8.4",
+    "prosemirror-gapcursor": "^1.4.1",
+    "prosemirror-history": "^1.5.3",
+    "prosemirror-inputrules": "^1.7.0",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-markdown": "^1.14.3",
+    "prosemirror-model": "^1.26.0",
+    "prosemirror-schema-list": "^1.6.1",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-tables": "^1.8.5",
+    "prosemirror-view": "^1.46.0",
     "tsx": "^4.23.18",
     "typescript": "^7.1.2"
   }

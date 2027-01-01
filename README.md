@@ -94,6 +94,12 @@ Under **Account → Your data** members download everything the forum has about 
 
 Members of the Moderators group moderate every section. To let someone moderate one section, give their group "Moderate topics and replies" under that section's permissions.
 
+## How it looks
+
+**Admin → Look** has colours, fonts and how sections and topics are listed: as a classic list, cards, compact, or with the main sections as headings. **Admin → Sections** gives a section its emoji and colour. **Admin → Layout** moves the blocks.
+
+Posts are written in a visual editor and stored as Markdown. People who like writing Markdown can switch to it above the field.
+
 ## Develop
 
 Needs Node.js 22.12 or newer, and PostgreSQL 15 or newer with a `phurmur` user that may create databases (each test file makes its own and removes it).

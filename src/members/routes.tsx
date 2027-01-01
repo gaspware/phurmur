@@ -12,7 +12,7 @@ import { deleteMember, exportMember } from './data.ts'
 import * as outside from './outside.ts'
 import {
   createToken, createUser, endSession, findAccount, findMember, findToken, setPassword, takeToken, usernameTaken,
-  validEmail, validPassword, validUsername, type Account,
+  validEmail, validPassword, validUsername, suggestMembers, type Account,
 } from './queries.ts'
 import { credentialProblem } from './setup.tsx'
 
@@ -446,6 +446,14 @@ export function memberRoutes(app: App, web: Web) {
   })
 
   // Profiles
+
+  // For the visual editor, when someone writes an @
+  app.get('/members/suggest', async (c) => {
+    const { user } = c.var.who
+    const q = c.req.query('q') ?? ''
+    if (!user || !/^[\p{L}\p{N}_-]{1,30}$/u.test(q) || !web.limits.suggest.take(user.id)) return c.json([])
+    return c.json(await suggestMembers(sql, q))
+  })
 
   app.get('/u/:username', async (c) => {
     const member = await findMember(sql, { username: c.req.param('username') })

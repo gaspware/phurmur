@@ -1,11 +1,17 @@
 .admin { display: grid; gap: 1.5rem; }
 .admin > * { min-width: 0; }
-.admin > nav { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-content: start; }
-.admin > nav [aria-current] { color: inherit; font-weight: 700; text-decoration: none; }
+.admin > nav { display: flex; flex-wrap: wrap; gap: .8rem 2rem; align-content: start; }
+.admin > nav > div { display: flex; flex-wrap: wrap; gap: .1rem .3rem; }
+.admin > nav p { flex-basis: 100%; }
+.admin > nav a { padding: .25rem .6rem; color: inherit; text-decoration: none; border-radius: var(--small-radius); }
+.admin > nav a:hover { background: var(--tint); }
+.admin > nav [aria-current] { background: var(--tint); color: var(--ph-link); font-weight: 650; }
 .admin h2:not(.list h2) { margin-top: 2rem; }
 @media (min-width: 48rem) {
-  .admin { grid-template-columns: 9rem 1fr; }
-  .admin > nav { flex-direction: column; }
+  .admin { grid-template-columns: 12rem 1fr; }
+  .admin > nav, .admin > nav > div { flex-direction: column; }
+  .admin > nav { flex-wrap: nowrap; }
+  .admin > nav p { flex-basis: auto; padding-inline: .6rem; }
 }
 main.wrap { width: min(100% - 2rem, 88rem); }
 .bar > .wrap, footer.wrap { width: min(100% - 2rem, 88rem); }
@@ -60,3 +66,9 @@ legend { padding: 0 .3rem; font-weight: 600; }
 .choices .meta { display: block; }
 .choices input { width: auto; flex: none; margin: 0; }
 .list h3 { margin: 0; }
+.order { max-width: 40rem; }
+.order > li { padding-block: .45rem; }
+.order .inside { padding-left: 3.2rem; }
+.order .section-icon { width: 1.9rem; height: 1.9rem; font-size: 1rem; }
+.order .row { gap: 0; }
+.preview .row select { width: auto; }

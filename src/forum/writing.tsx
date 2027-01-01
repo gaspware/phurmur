@@ -5,6 +5,7 @@ import { quote } from '../core/markdown.ts'
 import { checkPost } from '../moderation/check.ts'
 import { log, setState } from '../moderation/queries.ts'
 import { ID, type App, type C, type Web, type Who } from '../web/context.tsx'
+import { Icon } from '../web/icons.tsx'
 import { Author, Field, Problem, Time } from '../web/parts.tsx'
 import { version } from '../web/version.ts'
 import { type Found, visiblePost, visibleSection, visibleTopic } from './access.ts'
@@ -12,6 +13,7 @@ import { dropDraft, findDraft, listDrafts, saveDraft, type Place } from './draft
 import { Crumbs } from './parts.tsx'
 import * as q from './queries.ts'
 import { renderBodies } from './render.ts'
+import { writeTexts } from './texts.ts'
 
 export const MAX_BODY = 20_000
 const MAX_TITLE = 150
@@ -27,20 +29,21 @@ export const mayEdit = (who: Who, found: Found & { post: q.Post }) => found.read
 export const mayWithdraw = (who: Who, found: Found & { post: q.Post }) => isOwn(who, found)
   && (found.post.number === 1 ? found.topic.replyCount === 0 && found.topic.state !== 'hidden' : found.post.state !== 'hidden')
 
-/** The buttons for your own posts, and for answering others. */
+/** Answering a post, and changing your own. Deleting is in the menu, out of the way. */
 export const WriterTools = ({ found, who, page }: { found: Found & { post: q.Post }; who: Who; page: number }) => {
   const { post, topic, reader, section } = found
   const shown = topic.state === 'shown' && post.state === 'shown'
   return (
     <>
-      {shown && who.user && mayReply(topic, reader) && who.can('reply.create', section.id) && (
-        <a href={`${q.topicPath(topic)}?${page > 1 ? `page=${page}&` : ''}quote=${post.id}#reply`} rel="nofollow">{t('Quote')}</a>
-      )}
       {mayEdit(who, found) && <a href={`/posts/${post.id}/edit`}>{t('Edit')}</a>}
-      {mayWithdraw(who, found) && <a href={`/posts/${post.id}/withdraw`}>{t('Delete')}</a>}
+      {shown && who.user && mayReply(topic, reader) && who.can('reply.create', section.id) && (
+        <a href={`${q.topicPath(topic)}?${page > 1 ? `page=${page}&` : ''}quote=${post.id}#reply`} rel="nofollow" data-quote={post.id}><Icon name="quote" />{t('Quote')}</a>
+      )}
     </>
   )
 }
+
+const quoteOf = (post: q.Post) => quote(t('{name} wrote:', { name: post.author ?? t('Deleted member') }), post.id, post.body)
 
 /** What the pages where people write have in common. */
 export function createWriting(web: Web) {
@@ -105,8 +108,7 @@ export function createWriting(web: Web) {
     const start: Written = draft
       ? { title: draft.title, body: draft.body, notice: <>{t('This is your draft from')} <Time at={draft.updatedAt} />.</> } : { body: '' }
     if (!quoted) return start
-    const who = t('{name} wrote:', { name: quoted.post.author ?? t('Deleted member') })
-    return { ...start, body: `${start.body}${start.body && '\n\n'}${quote(who, quoted.post.id, quoted.post.body)}` }
+    return { ...start, body: `${start.body}${start.body && '\n\n'}${quoteOf(quoted.post)}` }
   }
 
   /** The form. Publishing is the first button, because Enter in the title presses that one. */
@@ -125,7 +127,7 @@ export function createWriting(web: Web) {
         )}
         <form method="post" action={action} enctype="multipart/form-data" class="stack write" id={id}
           data-draft={place ? (place.topicId ? `topic=${place.topicId}` : `section=${place.sectionId}`) : undefined}
-          data-images={images ? 'yes' : undefined} data-saved={t('Draft saved')} data-adding={t('Adding the image…')} data-failed={t('That didn’t work. Try again.')}>
+          data-images={images ? 'yes' : undefined}>
           <Problem text={v.problem} />
           {v.notice && <p class="notice" role="status">{v.notice}</p>}
           {title && <Field name="title" label={t('Title')} value={v.title} required maxlength={MAX_TITLE} />}
@@ -133,7 +135,7 @@ export function createWriting(web: Web) {
             help={t('You can use Markdown: **bold**, `code`, > quote, and lists. Write @name to mention someone.')} />
           <div class="row">
             <button>{button}</button>
-            <button class="quiet" name="action" value="preview" formnovalidate>{t('Preview')}</button>
+            <button class="quiet plain-only" name="action" value="preview" formnovalidate>{t('Preview')}</button>
             {place && <button class="quiet" name="action" value="draft" formnovalidate>{t('Save draft')}</button>}
             {v.notice && place && <button class="link" name="action" value="discard" formnovalidate>{t('Start over')}</button>}
             <span class="meta" role="status" data-status></span>
@@ -146,7 +148,9 @@ export function createWriting(web: Web) {
             </div>
           )}
         </form>
+        <script type="application/json" id="write-texts">{raw(JSON.stringify(writeTexts()).replaceAll('<', '\\u003c'))}</script>
         <script type="module" src={`/write.js?v=${version}`}></script>
+        <script type="module" src={`/editor.js?v=${version}`}></script>
       </>
     )
   }
@@ -266,6 +270,11 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, addImage, han
         <form method="post" class="row"><button class="button">{t('Delete')}</button> <a href={q.postPath(topic, post.number)}>{t('Cancel')}</a></form>
       </>
     ))
+  })
+
+  app.get(`/posts/:id${ID}/quote`, async (c) => {
+    const found = await visiblePost(forum, c, c.req.param('id'))
+    return found ? c.json({ markdown: quoteOf(found.post) }) : c.json({ problem: t('Page not found') }, 404)
   })
 
   // Images and drafts from public/write.js, which does the same as the buttons without leaving the page

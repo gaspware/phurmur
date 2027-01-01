@@ -27,12 +27,13 @@ md.renderer.rules.mention = (tokens, i, _options, env: any) => {
 
 // Only uploaded images are shown. One from another site would tell that site who reads
 // the topic, so it becomes a link.
+const isUpload = (src: string) => /^\/uploads\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/.test(src)
 md.renderer.rules.image = (tokens, i) => {
   const token = tokens[i]!
   const src = String(token.attrGet('src') ?? '')
   const alt = md.utils.escapeHtml(token.content)
   const at = md.utils.escapeHtml(src)
-  return /^\/uploads\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/.test(src)
+  return isUpload(src)
     ? `<img src="${at}" alt="${alt}" loading="lazy">`
     : `<a href="${at}" rel="nofollow ugc noopener">${alt || at}</a>`
 }
@@ -40,6 +41,16 @@ md.renderer.rules.image = (tokens, i) => {
 md.renderer.rules.link_open = (tokens, i, options, _env, self) => {
   tokens[i]!.attrSet('rel', 'nofollow ugc noopener')
   return self.renderToken(tokens, i, options)
+}
+
+// The Content-Security-Policy stops inline styles, so the side a column leans to becomes a class.
+for (const rule of ['th_open', 'td_open']) {
+  md.renderer.rules[rule] = (tokens, i, options, _env, self) => {
+    const token = tokens[i]!
+    const side = /text-align:(left|center|right)/.exec(String(token.attrGet('style') ?? ''))?.[1]
+    if (side) token.attrs = [['class', `align-${side}`]]
+    return self.renderToken(tokens, i, options)
+  }
 }
 
 // The page has its own h1 and h2, so headings in a post start at h3.
@@ -52,6 +63,26 @@ for (const rule of ['heading_open', 'heading_close'] as const) {
 }
 
 export const renderMarkdown = (source: string, env: Env = {}): string => md.render(source, env)
+
+/** The first words of a post, without quotes, tables, code and pictures. */
+export function excerpt(source: string, length: number): string {
+  let text = ''
+  let depth = 0
+  for (const token of md.parse(source, {})) {
+    if (/^(blockquote|table)_open$/.test(token.type)) depth++
+    if (/^(blockquote|table)_close$/.test(token.type)) depth--
+    if (token.type !== 'inline' || depth) continue
+    for (const child of token.children ?? []) {
+      text += child.type === 'mention' ? `@${child.content}` : child.type === 'image' ? '' : child.type.endsWith('break') ? ' ' : child.content
+    }
+    text += ' '
+    if (text.length > length * 2) break
+  }
+  text = text.replace(/\s+/g, ' ').trim()
+  return text.length <= length ? text : `${text.slice(0, length).replace(/\s+\S*$/, '')}…`
+}
+/** The address of the first uploaded picture in a post. */
+export const firstImage = (source: string) => /!\[[^\]]*\]\((\/uploads\/[0-9a-f]{32}\.(?:png|jpg|gif|webp))\)/.exec(source)?.[1] ?? null
 
 /** Every name after an @, also ones that turn out to be code or nobody's. */
 export const possibleMentions = (source: string) => [...source.matchAll(/@([\p{L}\p{N}_-]{2,30})/gu)].map((m) => m[1]!.toLowerCase())

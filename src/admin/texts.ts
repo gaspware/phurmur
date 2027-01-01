@@ -7,6 +7,7 @@ export const editorTexts = (): Record<string, string> => Object.fromEntries([
   'Computer',
   'Phone',
   'As a visitor',
+  'Page',
   'Visitors',
   'Members',
   'Move {block} up',

@@ -1,5 +1,6 @@
 import { readFile as readFileAsync } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { csrf } from 'hono/csrf'
@@ -26,6 +27,17 @@ import { readFile } from './version.ts'
 const assetTypes: Record<string, string> = {
   '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.gif': 'image/gif', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2',
+}
+
+/** Files in public/. The visual editor is put together by npm run build:editor, and writing works without it. */
+const asset = (name: string) => {
+  try {
+    return readFile(`public/${name}`)
+  } catch (err) {
+    if (name !== 'editor.js') throw err
+    console.warn('The visual editor is missing. Make it with: npm run build:editor')
+    return ''
+  }
 }
 
 export function createApp(forum: Forum, setupCode: string) {
@@ -61,9 +73,15 @@ export function createApp(forum: Forum, setupCode: string) {
     return c.body(data as Uint8Array<ArrayBuffer>, 200, { 'Content-Type': type, 'Cache-Control': cache })
   }
   const file = (path: string | null) => (path ? readFileAsync(path).catch(() => null) : null)
-  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js', 'write.js']) {
-    const data = new TextEncoder().encode(readFile(`public/${name}`))
-    app.get(`/${name}`, (c) => send(c, name, data, 'public, max-age=86400'))
+  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js', 'page.js', 'write.js', 'editor.js']) {
+    const data = new TextEncoder().encode(asset(name))
+    const small = gzipSync(data)
+    app.get(`/${name}`, (c) => {
+      const packed = /\bgzip\b/.test(c.req.header('accept-encoding') ?? '')
+      c.header('Vary', 'Accept-Encoding')
+      if (packed) c.header('Content-Encoding', 'gzip')
+      return send(c, name, packed ? small : data, 'public, max-age=86400')
+    })
   }
   app.get('/theme.css', (c) => send(c, 'theme.css', new TextEncoder().encode(forum.themes.sheet()), 'public, max-age=300'))
   app.get('/theme-files/*', async (c) => send(c, c.req.path, await file(forum.themes.file(c.req.path)), forever))

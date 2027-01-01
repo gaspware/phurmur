@@ -4,7 +4,8 @@ import { renderArea, type View } from '../blocks/render.tsx'
 import { t } from '../core/i18n.ts'
 import { countNotices } from '../members/notices.ts'
 import { countOpen, FOREVER } from '../moderation/queries.ts'
-import { Time } from './parts.tsx'
+import { Icon } from './icons.tsx'
+import { Avatar, Time } from './parts.tsx'
 import type { C, Web } from './context.tsx'
 import { version } from './version.ts'
 
@@ -27,6 +28,9 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
   const moderated = web.moderated(c)
   const open = moderated.length ? await countOpen(forum.sql, moderated) : null
   const notices = user ? await countNotices(forum.sql, user.id, web.viewable(c)) : 0
+  const writes = user && web.viewable(c).some((id) => c.var.who.can('topic.create', id))
+  const here = view.page === 'section' && view.section && c.var.who.can('topic.create', view.section.id) ? `/s/${view.section.slug}/new` : '/new'
+  const waiting = open ? open.waiting + open.reports : 0
   const path = c.req.method === 'GET' ? c.req.path : '/'
   const mode = admin ? 'auto' : (draft?.look ?? forum.themes.look).mode
 
@@ -43,6 +47,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
         {!admin && forum.themes.stylesheets.map((href) => <link rel="stylesheet" href={href} />)}
         {!admin && <link rel="stylesheet" href={draft ? '/admin/preview.css' : forum.themes.sheetUrl} data-theme />}
         {view.feed && <link rel="alternate" type="application/atom+xml" title={title ?? settings.name} href={view.feed} />}
+        <script type="module" src={`/page.js?v=${version}`}></script>
         {forum.ext.scripts.map((src) => <script type="module" src={src}></script>)}
       </head>
       <body class={`page-${view.page ?? 'other'}`}>
@@ -51,20 +56,39 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
         <header class="bar">
           <div class="wrap">
             {admin ? <a class="brand" href="/">{settings.name}</a> : header}
+            <form action="/search" role="search" class="find">
+              <Icon name="search" /><input type="search" name="q" maxlength={200} aria-label={t('Search the forum')} placeholder={t('Search')} />
+            </form>
             <div class="account">
-              <a href="/search">{t('Search')}</a>
+              <a href="/search" class="tap find-link"><Icon name="search" /><span class="unseen">{t('Search')}</span></a>
               {user ? (
                 <>
-                  <a href={`/u/${encodeURIComponent(user.username)}`}>{user.username}</a>
-                  <a href="/unread">{t('Unread')}</a>
-                  <a href="/notifications">{notices ? t('Notifications ({n})', { n: notices }) : t('Notifications')}</a>
-                  <a href="/account">{t('Account')}</a>
-                  {open && <a href="/moderation">{open.waiting + open.reports ? t('Moderation ({n})', { n: open.waiting + open.reports }) : t('Moderation')}</a>}
-                  {isAdmin && <a href="/admin">{t('Admin')}</a>}
-                  <form method="post" action="/sign-out"><button class="plain">{t('Sign out')}</button></form>
+                  {writes && <a class="button start" href={here}><Icon name="plus" /><span>{t('New topic')}</span></a>}
+                  <a href="/notifications" class="tap" title={t('Notifications')}>
+                    <Icon name="bell" /><span class="unseen">{notices ? t('Notifications ({n})', { n: notices }) : t('Notifications')}</span>
+                    {notices > 0 && <span class="badge" aria-hidden="true">{notices > 99 ? '99+' : notices}</span>}
+                  </a>
+                  <details class="menu">
+                    <summary>
+                      <Avatar name={user.username} src={user.avatar} /><span class="unseen">{t('Your menu')}</span>
+                      {waiting > 0 && <span class="badge" aria-hidden="true">{waiting}</span>}
+                    </summary>
+                    <div>
+                      <a href={`/u/${encodeURIComponent(user.username)}`}>{user.username}</a>
+                      <a href="/unread">{t('Unread')}</a>
+                      <a href="/drafts">{t('Drafts')}</a>
+                      <a href="/account">{t('Account')}</a>
+                      {open && <a href="/moderation" class="apart">{waiting ? t('Moderation ({n})', { n: waiting }) : t('Moderation')}</a>}
+                      {isAdmin && <a href="/admin" class={open ? undefined : 'apart'}>{t('Admin')}</a>}
+                      <form method="post" action="/sign-out" class="apart"><button>{t('Sign out')}</button></form>
+                    </div>
+                  </details>
                 </>
               ) : (
-                <a href={`/sign-in?next=${encodeURIComponent(path)}`}>{t('Sign in')}</a>
+                <>
+                  <a href={`/sign-in?next=${encodeURIComponent(path)}`}>{t('Sign in')}</a>
+                  {settings.signUp && !settings.oidcOnly && <a class="button" href="/sign-up">{t('Join')}</a>}
+                </>
               )}
             </div>
           </div>

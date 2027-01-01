@@ -46,6 +46,7 @@ export function createWeb(forum: Forum) {
       report: createLimiter(10, 60 * 60_000),
       upload: createLimiter(30, 60 * 60_000),
       search: createLimiter(30, 60_000),
+      suggest: createLimiter(200, 60_000),
       data: createLimiter(5, 60 * 60_000),
     },
 

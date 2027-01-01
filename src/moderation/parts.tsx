@@ -14,21 +14,19 @@ export const Act = ({ id, action, label, back }: { id: string; action: string; l
   </form>
 )
 
-/** What the person looking at a post may do about it. */
-export const PostTools = ({ post, topic, who, moderator }: { post: Post; topic: Topic; who: Who; moderator: boolean }) => {
+/** What the person looking at a post may do about it, for the menu of the post. */
+export function postTools({ post, topic, who, moderator }: { post: Post; topic: Topic; who: Who; moderator: boolean }) {
   const { user, can, isAdmin } = who
   const own = post.authorId === user?.id
   const state = post.number === 1 ? topic.state : post.state
-  return (
-    <>
-      <StateTag state={state} />
-      {user && !own && !moderator && !user.suspended && <a href={`/posts/${post.id}/report`}>{t('Report')}</a>}
-      {moderator && state !== 'shown' && <Act id={post.id} action="show" label={state === 'waiting' ? t('Approve') : t('Show again')} />}
-      {moderator && state !== 'hidden' && <Act id={post.id} action="hide" label={post.number === 1 ? t('Hide topic') : t('Hide')} />}
-      {isAdmin && state === 'hidden' && <a href={`/posts/${post.id}/delete`}>{t('Delete for good')}</a>}
-      {post.author && !own && can('members.warn') && <a href={`/u/${encodeURIComponent(post.author)}/moderate`}>{t('Warn')}</a>}
-    </>
-  )
+  return [
+    user && !own && !moderator && !user.suspended && <a href={`/posts/${post.id}/report`}>{t('Report')}</a>,
+    moderator && state !== 'shown' && <Act id={post.id} action="show" label={state === 'waiting' ? t('Approve') : t('Show again')} />,
+    moderator && state !== 'hidden' && <Act id={post.id} action="hide" label={post.number === 1 ? t('Hide topic') : t('Hide')} />,
+    moderator && post.editedAt && <a href={`/posts/${post.id}/history`}>{t('Earlier versions')}</a>,
+    isAdmin && state === 'hidden' && <a href={`/posts/${post.id}/delete`}>{t('Delete for good')}</a>,
+    post.author && !own && can('members.warn') && <a href={`/u/${encodeURIComponent(post.author)}/moderate`}>{t('Warn')}</a>,
+  ].filter(Boolean)
 }
 
 /** What moderators do with a whole topic. Hiding it is next to the first post. */

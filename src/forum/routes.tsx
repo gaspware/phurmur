@@ -1,17 +1,32 @@
 import { raw } from 'hono/html'
+import type { Child } from 'hono/jsx'
 import { everyBlock } from '../blocks/layout.ts'
 import { t, tn } from '../core/i18n.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
+import { Icon } from '../web/icons.tsx'
 import { Author, Avatar, Pager, Time } from '../web/parts.tsx'
 import { findPage } from './pages.ts'
 import { type Found, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
-import { PostTools, StateTag, TopicTools } from '../moderation/parts.tsx'
+import { postTools, StateTag, TopicTools } from '../moderation/parts.tsx'
 import { dropDraft } from './drafts.ts'
-import { Crumbs, New, SectionList } from './parts.tsx'
+import { Crumbs, listStyles, SectionIcon, sectionList, topicList } from './parts.tsx'
 import * as q from './queries.ts'
-import { firstUnread, follows, markRead, setFollow, unreadOf, unreadSections } from './reading.ts'
+import { firstUnread, follows, markRead, setFollow } from './reading.ts'
 import { renderBodies } from './render.ts'
-import { createWriting, mayReply, WriterTools, writingRoutes, type Written } from './writing.tsx'
+import { createWriting, mayReply, mayWithdraw, WriterTools, writingRoutes, type Written } from './writing.tsx'
+
+/** Below a post: what extensions show, such as reactions, and what you can do with it. */
+const PostFoot = ({ tools, actions, footer, children }: { tools: Child[]; actions: unknown[]; footer: unknown[]; children?: Child }) => (
+  <footer>
+    <div>{footer as Child[]}</div>
+    <div class="tools">
+      {actions as Child[]}{children}
+      {tools.length > 0 && (
+        <details class="menu"><summary title={t('More')}><Icon name="more" /><span class="unseen">{t('More')}</span></summary><div>{tools}</div></details>
+      )}
+    </div>
+  </footer>
+)
 
 export function forumRoutes(app: App, web: Web) {
   const { forum } = web
@@ -33,7 +48,31 @@ export function forumRoutes(app: App, web: Web) {
   app.get('/sections', async (c) => {
     const all = await visibleSections(forum, c)
     const top = all.filter((s) => !all.some((x) => x.id === s.parentId))
-    return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1><SectionList sections={top} all={all} unread={await unreadSections(sql, c.var.who.user?.id)} /></>)
+    return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1>{await sectionList(sql, c, { sections: top, all, style: listStyles(web, c).sections })}</>)
+  })
+
+  /** Where to start a topic, for the button that is on every page. */
+  app.get('/new', async (c) => {
+    if (!c.var.who.user) return web.toSignIn(c)
+    const all = await visibleSections(forum, c)
+    const open = all.filter((s) => c.var.who.can('topic.create', s.id))
+    if (!open.length) return mayNot(c)
+    if (open.length === 1) return c.redirect(`/s/${open[0]!.slug}/new`)
+    return web.page(c, t('New topic'), (
+      <>
+        <h1>{t('What is it about?')}</h1>
+        <p class="lead">{t('Choose where the topic belongs.')}</p>
+        <ul class="section-cards pick">
+          {open.map((s) => (
+            <li class={`panel ${s.colour && `colour-${s.colour}`}`}>
+              <div class="card-head"><SectionIcon section={s} /><h2><a href={`/s/${s.slug}/new`}>{s.name}</a></h2></div>
+              {s.parentId && <p class="meta">{t('In {section}', { section: all.find((x) => x.id === s.parentId)?.name ?? '' })}</p>}
+              {s.description && <p>{s.description}</p>}
+            </li>
+          ))}
+        </ul>
+      </>
+    ))
   })
 
   app.get('/s/:slug', async (c) => {
@@ -42,33 +81,21 @@ export function forumRoutes(app: App, web: Web) {
     if (!section) return web.notFound(c)
     const { topics, total } = await q.listTopics(sql, section.id, page, readerOf(c, section.id))
     if (page > q.pageOf(total)) return web.notFound(c)
-    const unread = await unreadOf(sql, c.var.who.user?.id, topics.map((x) => x.id))
     const all = await visibleSections(forum, c)
     const below = all.filter((s) => s.parentId === section.id)
+    const styles = listStyles(web, c)
     return web.page(c, section.name, (
       <>
         <Crumbs home={crumbHome()} sections={await parentOf(c, section)} />
         <div class="heading">
-          <h1>{section.name}</h1>
+          <h1 class="by"><SectionIcon section={section} />{section.name}</h1>
           {(!c.var.who.user || c.var.who.can('topic.create', section.id)) && <a class="button" href={`/s/${section.slug}/new`}>{t('New topic')}</a>}
         </div>
-        {section.description && <p>{section.description}</p>}
-        {below.length > 0 && <SectionList sections={below} all={all} unread={await unreadSections(sql, c.var.who.user?.id)} />}
-        {topics.length ? (
-          <ul class="list">
-            {topics.map((x) => (
-              <li class={unread.has(x.id) ? 'unread' : undefined}>
-                <div>
-                  <h2>
-                    <a href={q.topicPath(x)}>{x.title}</a> {unread.has(x.id) && <New href={`/unread/${x.id}`} />} {x.pinned && <span class="tag">{t('Pinned')}</span>} {x.locked && <span class="tag">{t('Locked')}</span>} <StateTag state={x.state} />
-                  </h2>
-                  <p class="meta">{t('Started by')} <Author name={x.author} /></p>
-                </div>
-                <p class="meta">{tn('{n} reply', '{n} replies', x.replyCount)}<br />{t('Latest')} <Time at={x.lastPostAt} /></p>
-              </li>
-            ))}
-          </ul>
-        ) : <p>{t('No topics yet.')}</p>}
+        {section.description && <p class="lead">{section.description}</p>}
+        {below.length > 0 && await sectionList(sql, c, { sections: below, all, style: styles.sections })}
+        {topics.length ? await topicList(sql, c, { topics, style: styles.topics }) : (
+          <div class="empty-note"><Icon name="talk" /><p>{t('No topics yet.')}{!c.var.who.user || c.var.who.can('topic.create', section.id) ? ` ${t('Start the first one.')}` : ''}</p></div>
+        )}
         <Pager path={`/s/${section.slug}`} page={page} pages={q.pageOf(total)} />
       </>
     ), 200, { page: 'section', section, feed: `/s/${section.slug}/feed.xml` })
@@ -95,16 +122,25 @@ export function forumRoutes(app: App, web: Web) {
       forum.ext.slot('post.footer', posts, context),
       renderBodies(sql, posts.map((p) => p.body)).then((all) => Promise.all(all.map((body, i) => forum.ext.postHtml(body, posts[i]!)))),
     ])
+    const menus = posts.map((post) => [
+      ...(mayWithdraw(who, { ...found, post }) ? [<a href={`/posts/${post.id}/withdraw`}>{t('Delete')}</a>] : []),
+      ...postTools({ post, topic, who, moderator: reader.moderator }),
+    ])
     return web.page(c, topic.title, (
       <>
         <Crumbs home={crumbHome()} sections={[...(await parentOf(c, section)), section]} />
         <h1>{topic.title}</h1>
-        {(topic.pinned || topic.locked) && <p>{topic.pinned && <span class="tag">{t('Pinned')}</span>} {topic.locked && <span class="tag">{t('Locked')}</span>}</p>}
-        {user && (
-          <form method="post" action={`/t/${topic.id}/follow`} class="follow">
-            <button class="link" name="follow" value={following ? 'no' : 'yes'}>{following ? t('Stop following') : t('Follow this topic')}</button>
-          </form>
-        )}
+        <div class="topic-bar">
+          {topic.pinned && <span class="tag">{t('Pinned')}</span>}{topic.locked && <span class="tag">{t('Locked')}</span>}
+          <span class="meta">{tn('{n} reply', '{n} replies', topic.replyCount)}</span>
+          {first !== null && first > 1 && <a href={q.postPath(topic, first)}>{t('Go to the first new post')}</a>}
+          {user && (
+            <form method="post" action={`/t/${topic.id}/follow`}>
+              <button class="button quiet" name="follow" value={following ? 'no' : 'yes'}><Icon name="bell" />{following ? t('Stop following') : t('Follow')}</button>
+            </form>
+          )}
+          {v && <a class="button" href="#reply"><Icon name="reply" />{t('Reply')}</a>}
+        </div>
         {reader.moderator && <TopicTools topic={topic} sections={sections} />}
         {headers[0]!.length > 0 && <div class="notes">{headers[0]}</div>}
         {posts.map((p, i) => (
@@ -112,21 +148,15 @@ export function forumRoutes(app: App, web: Web) {
           {first !== null && first > 1 && p.number === first && <p class="since">{t('New since your last visit')}</p>}
           <article class="post" id={`post-${p.number}`}>
             <header>
-              <span class="by"><Avatar name={p.author} src={p.avatar} /><Author name={p.author} /></span>
-              <span class="tools">
-                {topic.state === 'shown' && p.state === 'shown' && actions[i]}
-                <WriterTools found={{ ...found, post: p }} who={who} page={page} />
-                <PostTools post={p} topic={topic} who={who} moderator={reader.moderator} />
-                <a class="meta" href={`/posts/${p.id}`}><Time at={p.createdAt} /></a>
+              <span class="by"><Avatar name={p.author} src={p.avatar} /><Author name={p.author} /><StateTag state={p.number === 1 ? topic.state : p.state} /></span>
+              <span class="meta">
+                {p.editedAt && <>{t('Edited')} <Time at={p.editedAt} /> · </>}<a href={`/posts/${p.id}`}><Time at={p.createdAt} /></a>
               </span>
             </header>
             <div class="body">{raw(bodies[i]!)}</div>
-            {p.editedAt && (
-              <p class="meta under">
-                {t('Edited')} <Time at={p.editedAt} /> {reader.moderator && <a href={`/posts/${p.id}/history`}>{t('Earlier versions')}</a>}
-              </p>
-            )}
-            {footers[i]!.length > 0 && <div class="under">{footers[i]}</div>}
+            <PostFoot tools={menus[i]!} actions={topic.state === 'shown' && p.state === 'shown' ? actions[i]! : []} footer={footers[i]!}>
+              <WriterTools found={{ ...found, post: p }} who={who} page={page} />
+            </PostFoot>
           </article>
           </>
         ))}

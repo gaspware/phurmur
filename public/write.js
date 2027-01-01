@@ -1,6 +1,8 @@
 // Makes writing easier where JavaScript is on. Everything here also has a button that works without it.
 
 const MAX_SIDE = 2400
+const texts = JSON.parse(document.getElementById('write-texts')?.textContent ?? '{}')
+const t = (text, values = {}) => (texts[text] ?? text).replace(/\{(\w+)\}/g, (all, key) => String(values[key] ?? all))
 
 /** Makes a large picture smaller, which also turns it the right way up. Animations stay as they are. */
 async function shrink(file, side, square = false) {
@@ -35,6 +37,12 @@ for (const form of document.querySelectorAll('form.write')) {
   let placed = false
   body.addEventListener('focus', () => (placed = true))
 
+  const room = () => {
+    const left = body.maxLength - body.value.length
+    say(left < 0 ? t('{n} characters too many', { n: -left }) : left < 1000 ? t('{n} characters left', { n: left }) : '')
+  }
+  form.addEventListener('input', room)
+
   // Drafts
 
   if (form.dataset.draft) {
@@ -53,12 +61,13 @@ for (const form of document.querySelectorAll('form.write')) {
         })
         if (res.ok) {
           saved = now
-          say(form.dataset.saved)
+          say(t('Draft saved'))
         }
       } catch { /* Offline or leaving. The next change tries again. */ }
     }
+    // Saved all the time, so the button for it isn't needed.
+    form.querySelector('button[value=draft]').hidden = true
     form.addEventListener('input', () => {
-      say('')
       clearTimeout(timer)
       timer = setTimeout(save, 2000)
     })
@@ -74,8 +83,9 @@ for (const form of document.querySelectorAll('form.write')) {
 
   // Images
 
-  const insert = (text) => {
-    const at = placed ? body.selectionEnd : body.value.length
+  const insert = (text, atEnd = false) => {
+    if (form.visual) return form.visual.insert(text, atEnd)
+    const at = placed && !atEnd ? body.selectionEnd : body.value.length
     const before = body.value.slice(0, at)
     const gap = before && !before.endsWith('\n') ? '\n\n' : ''
     body.setRangeText(`${gap}${text}\n\n`, at, at, 'end')
@@ -83,7 +93,7 @@ for (const form of document.querySelectorAll('form.write')) {
   }
   const add = async (files) => {
     for (const file of files) {
-      say(form.dataset.adding)
+      say(t('Adding the image…'))
       try {
         const data = new FormData()
         data.set('image', await shrink(file, MAX_SIDE))
@@ -95,10 +105,38 @@ for (const form of document.querySelectorAll('form.write')) {
           say('')
         }
       } catch {
-        say(form.dataset.failed)
+        say(t('That didn’t work. Try again.'))
       }
     }
   }
+  // For the visual editor, in src/editor/editor.ts.
+  form.addImages = add
+
+  // Quoting without leaving the page. Words chosen in the post are quoted alone.
+  for (const link of form.id === 'reply' ? document.querySelectorAll('a[data-quote]') : []) {
+    // A click takes the choice away, so it is remembered from before.
+    let chosen = ''
+    link.addEventListener('mousedown', () => {
+      const words = getSelection()
+      const text = link.closest('.post').querySelector('.body')
+      chosen = text.contains(words.anchorNode) && text.contains(words.focusNode) ? words.toString().trim() : ''
+    })
+    link.addEventListener('click', async (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return
+      e.preventDefault()
+      try {
+        const res = await fetch(`/posts/${link.dataset.quote}/quote`)
+        let { markdown } = await res.json()
+        if (chosen) markdown = [markdown.split('\n')[0], ...`\n${chosen}`.split('\n').map((x) => `> ${x.replace(/[\\`*_[\]~<&#]/g, '\\$&')}`.trimEnd())].join('\n')
+        insert(markdown.trim(), true)
+        if (!form.visual) body.focus()
+        form.scrollIntoView({ block: 'center' })
+      } catch {
+        location.href = link.href
+      }
+    })
+  }
+
   if (form.dataset.images) {
     const images = (list) => [...(list ?? [])].filter((f) => /^image\/(png|jpeg|webp|gif)$/.test(f.type))
     const input = form.elements.image
@@ -107,6 +145,7 @@ for (const form of document.querySelectorAll('form.write')) {
       input.value = ''
     })
     form.querySelector('button[value=image]').hidden = true
+    form.querySelector('.images').classList.add('by-script')
     body.addEventListener('paste', (e) => {
       const files = images(e.clipboardData.files)
       // Text copied from a word processor comes with a picture of itself.
