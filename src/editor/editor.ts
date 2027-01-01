@@ -38,11 +38,6 @@ const within = (state: EditorState, type: NodeType) => {
 const markOn = ({ selection: { from, to, empty, $from }, storedMarks, doc }: EditorState, type: MarkType) =>
   (empty ? !!type.isInSet(storedMarks ?? $from.marks()) : doc.rangeHasMark(from, to, type))
 
-const toggleBlock = (type: NodeType, attrs?: object): Command => (state, dispatch) => {
-  const { parent } = state.selection.$from
-  const on = parent.type === type && (!attrs || parent.hasMarkup(type, { ...parent.attrs, ...attrs }))
-  return setBlockType(on ? n.paragraph! : type, on ? undefined : attrs)(state, dispatch)
-}
 const toggleWrap = (type: NodeType): Command => (state, dispatch) => (within(state, type) ? lift : wrapIn(type))(state, dispatch)
 const toggleList = (type: NodeType): Command => (state, dispatch) => {
   const { $from } = state.selection
@@ -222,6 +217,11 @@ const icons: Record<string, string> = {
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4M15.500 9h.01',
   file: 'M14 4H6v16h12V8zM14 4v4h4M9 13h6M9 16.500h6',
   hide: 'M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6ZM5 20 19 4',
+  text: 'M3 18 8 6l5 12M5 14h6M15.500 18v-5a2.500 2.500 0 0 1 5 0v5M15.500 15h5',
+  down: 'm7 10 5 5 5-5',
+  more: 'M12 5v14M5 12h14',
+  check: 'm5 12 5 5 9-10',
+  markdown: 'M3 6h18v12H3zM6.500 15V9.500L9 12l2.500-2.500V15M16.500 9v6m-2.200-2.200 2.200 2.200 2.200-2.200',
   undo: 'M8 6 4 10l4 4M4 10h10a5 5 0 0 1 0 10h-3',
   redo: 'm16 6 4 4-4 4M20 10H10a5 5 0 0 0 0 10h3',
 }
@@ -235,7 +235,11 @@ function icon(name: string) {
   svg.append(path)
   return svg
 }
-type Tool = { label: string; face: globalThis.Node; run: Command; on?: (state: EditorState) => boolean; keys?: string }
+type Tool = {
+  label: string; face: () => globalThis.Node; run: Command; on?: (state: EditorState) => boolean; keys?: string
+  /** Where it is: always in the bar, in the bar when there is room and otherwise in the menu, or always in the menu. */
+  at: 'bar' | 'wide' | 'menu'
+}
 
 const remembered = {
   get plain() {
@@ -267,30 +271,43 @@ function start(form: WriteForm) {
     (form.elements.namedItem('file') as HTMLInputElement).click()
     return true
   }
+  const toPlain: Command = () => {
+    change(true)
+    return true
+  }
+  /** These take the focus somewhere else themselves. */
+  const leaves = [openLink, pickImage, pickFile, toPlain]
+  const line = (name: string) => () => icon(name)
+  const styles: Omit<Tool, 'at'>[] = [
+    { label: 'Text', face: () => h('span', {}, t('Text')), run: setBlockType(n.paragraph!), on: isBlock(n.paragraph!) },
+    { label: 'Heading', face: () => h('span', { class: 'as-heading' }, t('Heading')), run: setBlockType(n.heading!, { level: 1 }), on: isBlock(n.heading!, { level: 1 }) },
+    { label: 'Small heading', face: () => h('span', { class: 'as-small-heading' }, t('Small heading')), run: setBlockType(n.heading!, { level: 2 }), on: (s) => isBlock(n.heading!)(s) && !isBlock(n.heading!, { level: 1 })(s) },
+    { label: 'Code block', face: () => h('code', {}, t('Code block')), run: setBlockType(n.code_block!), on: isBlock(n.code_block!) },
+  ]
   const tools: Tool[][] = [
     [
-      { label: 'Large heading', face: small('H1'), run: toggleBlock(n.heading!, { level: 1 }), on: isBlock(n.heading!, { level: 1 }) },
-      { label: 'Small heading', face: small('H2'), run: toggleBlock(n.heading!, { level: 2 }), on: isBlock(n.heading!, { level: 2 }) },
-      { label: 'Bold', face: small('B', 'b'), run: toggleMark(m.strong!), on: (s) => markOn(s, m.strong!), keys: 'B' },
-      { label: 'Italic', face: small('I', 'i'), run: toggleMark(m.em!), on: (s) => markOn(s, m.em!), keys: 'I' },
-      { label: 'Strikethrough', face: small('S', 's'), run: toggleMark(m.strike!), on: (s) => markOn(s, m.strike!) },
-      { label: 'Link', face: icon('link'), run: openLink, on: (s) => markOn(s, m.link!), keys: 'K' },
+      { label: 'Bold', face: () => small('B', 'b'), run: toggleMark(m.strong!), on: (s) => markOn(s, m.strong!), keys: 'B', at: 'bar' },
+      { label: 'Italic', face: () => small('I', 'i'), run: toggleMark(m.em!), on: (s) => markOn(s, m.em!), keys: 'I', at: 'bar' },
+      { label: 'Strikethrough', face: () => small('S', 's'), run: toggleMark(m.strike!), on: (s) => markOn(s, m.strike!), at: 'wide' },
+      { label: 'Code', face: line('code'), run: toggleMark(m.code!), on: (s) => markOn(s, m.code!), keys: 'E', at: 'wide' },
+      { label: 'Link', face: line('link'), run: openLink, on: (s) => markOn(s, m.link!), keys: 'K', at: 'bar' },
     ],
     [
-      { label: 'Bulleted list', face: icon('bullets'), run: toggleList(n.bullet_list!), on: inside(n.bullet_list!) },
-      { label: 'Numbered list', face: icon('numbers'), run: toggleList(n.ordered_list!), on: inside(n.ordered_list!) },
-      { label: 'Quote', face: icon('quote'), run: toggleWrap(n.blockquote!), on: inside(n.blockquote!) },
-      { label: 'Hidden text', face: icon('hide'), run: toggleSpoiler, on: (s) => markOn(s, m.spoiler!) || within(s, n.hidden_block!) > 0 },
-      { label: 'Code', face: icon('code'), run: toggleMark(m.code!), on: (s) => markOn(s, m.code!), keys: 'E' },
-      { label: 'Code block', face: icon('block'), run: toggleBlock(n.code_block!), on: isBlock(n.code_block!) },
-      { label: 'Table', face: icon('table'), run: addTable },
-      ...(form.dataset.images ? [{ label: 'Image', face: icon('image'), run: pickImage }] : []),
-      ...(form.dataset.files ? [{ label: 'File', face: icon('file'), run: pickFile }] : []),
+      { label: 'Bulleted list', face: line('bullets'), run: toggleList(n.bullet_list!), on: inside(n.bullet_list!), at: 'bar' },
+      { label: 'Numbered list', face: line('numbers'), run: toggleList(n.ordered_list!), on: inside(n.ordered_list!), at: 'wide' },
+      { label: 'Quote', face: line('quote'), run: toggleWrap(n.blockquote!), on: inside(n.blockquote!), at: 'bar' },
     ],
     [
-      { label: 'Undo', face: icon('undo'), run: undo, keys: 'Z' },
-      { label: 'Redo', face: icon('redo'), run: redo },
+      ...(form.dataset.images ? [{ label: 'Image', face: line('image'), run: pickImage, at: 'bar' } as const] : []),
+      ...(form.dataset.files ? [{ label: 'File', face: line('file'), run: pickFile, at: 'menu' } as const] : []),
+      { label: 'Table', face: line('table'), run: addTable, at: 'menu' },
+      { label: 'Hidden text', face: line('hide'), run: toggleSpoiler, on: (s) => markOn(s, m.spoiler!) || within(s, n.hidden_block!) > 0, at: 'menu' },
     ],
+    [
+      { label: 'Undo', face: line('undo'), run: undo, keys: 'Z', at: 'wide' },
+      { label: 'Redo', face: line('redo'), run: redo, at: 'wide' },
+    ],
+    [{ label: 'Write Markdown', face: line('markdown'), run: toPlain, at: 'menu' }],
   ]
 
   const bar = h('div', { class: 'editor-bar', role: 'toolbar', 'aria-label': t('Text tools'), 'aria-controls': 'visual' })
@@ -299,39 +316,101 @@ function start(form: WriteForm) {
   const suggestions = h('ul', { class: 'suggestions', role: 'listbox', id: 'suggestions', 'aria-label': t('Members'), hidden: '' })
   const place = h('div', { class: 'body' })
   const box = h('div', { class: 'editor-box' }, bar, extra, place, suggestions)
-  const swap = h('button', { type: 'button', class: 'link swap' })
+  const swap = h('button', { type: 'button' }, t('Use the visual editor'))
+  const plainBar = h('div', { class: 'editor-bar plain-bar' }, swap)
 
   /** A click must not take the cursor out of the text. */
   const press = (button: HTMLElement, run: () => void) => {
     button.addEventListener('mousedown', (e) => e.preventDefault())
     button.addEventListener('click', run)
   }
-  const buttons: { tool: Tool; button: HTMLButtonElement }[] = []
+  const buttons: { tool: Omit<Tool, 'at'>; button: HTMLButtonElement }[] = []
+  const use = (tool: Omit<Tool, 'at'>) => {
+    tool.run(view.state, view.dispatch, view)
+    if (!leaves.includes(tool.run)) view.focus()
+  }
+
+  /** The menu that is open. */
+  let opened: { button: HTMLButtonElement; list: HTMLElement } | null = null
+  const closeMenu = (back = false) => {
+    if (!opened) return
+    opened.list.hidden = true
+    opened.button.setAttribute('aria-expanded', 'false')
+    if (back) opened.button.focus()
+    opened = null
+  }
+  const menu = (name: string, face: globalThis.Node[], items: HTMLElement[], right = false) => {
+    const button = h('button', { type: 'button', title: t(name), 'aria-label': t(name), 'aria-haspopup': 'menu', 'aria-expanded': 'false', tabindex: '-1' }, ...face)
+    const list = h('div', { class: right ? 'editor-menu right' : 'editor-menu', role: 'menu', 'aria-label': t(name), hidden: '' }, ...items)
+    const open = () => {
+      closeMenu()
+      closeNames()
+      opened = { button, list }
+      list.hidden = false
+      button.setAttribute('aria-expanded', 'true')
+      list.scrollIntoView({ block: 'nearest' })
+    }
+    // detail is 0 when it was a key, and then the focus goes along.
+    press(button, () => (opened?.button === button ? closeMenu() : open()))
+    button.addEventListener('click', (e) => e.detail === 0 && opened && shownIn(list)[0]?.focus())
+    list.addEventListener('keydown', (e) => {
+      const all = shownIn(list)
+      const at = all.indexOf(document.activeElement as HTMLButtonElement)
+      if (e.key === 'Escape') closeMenu(true)
+      else if (e.key === 'Tab') return closeMenu()
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') all[(at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]!.focus()
+      else return
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    return { button, holder: h('div', { class: 'holder' }, button, list) }
+  }
+  const shownIn = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>('button')].filter((x) => x.offsetParent && !x.disabled)
+  document.addEventListener('mousedown', (e) => opened && !opened.button.parentElement!.contains(e.target as globalThis.Node) && closeMenu())
+
+  const keysOf = (tool: { keys?: string }) => (tool.keys ? (mac ? '⌘' : 'Ctrl+') + tool.keys : '')
+  const item = (tool: Omit<Tool, 'at'>, face: (globalThis.Node | string)[], role: string, kind = '') => {
+    const button = h('button', { type: 'button', role, tabindex: '-1', class: kind }, ...face)
+    press(button, () => {
+      closeMenu()
+      use(tool)
+    })
+    buttons.push({ tool, button })
+    return button
+  }
+  const styleName = h('span', { class: 'style-name' })
+  const styleMenu = menu('Text style', [icon('text'), styleName, icon('down')], styles.map((x) => item(x, [x.face(), icon('check')], 'menuitemradio')))
+  bar.append(styleMenu.holder)
+  const rest: HTMLElement[] = []
   for (const group of tools) {
     const part = h('div')
     for (const tool of group) {
-      const name = t(tool.label) + (tool.keys ? ` (${mac ? '⌘' : 'Ctrl+'}${tool.keys})` : '')
-      const button = h('button', { type: 'button', title: name, 'aria-label': t(tool.label), tabindex: '-1' }, tool.face)
-      press(button, () => {
-        tool.run(view.state, view.dispatch, view)
-        if (![openLink, pickImage, pickFile].includes(tool.run)) view.focus()
-      })
-      buttons.push({ tool, button })
-      part.append(button)
+      if (tool.at !== 'menu') {
+        const keys = keysOf(tool)
+        const button = h('button', { type: 'button', title: t(tool.label) + (keys && ` (${keys})`), 'aria-label': t(tool.label), tabindex: '-1', class: tool.at }, tool.face())
+        press(button, () => {
+          closeMenu()
+          use(tool)
+        })
+        buttons.push({ tool, button })
+        part.append(button)
+      }
+      if (tool.at !== 'bar') rest.push(item(tool, [h('span', { class: 'sign' }, tool.face()), t(tool.label)], tool.on ? 'menuitemcheckbox' : 'menuitem', tool.at === 'wide' ? 'narrow' : ''))
     }
-    bar.append(part)
+    if (part.childElementCount) bar.append(part)
   }
-  buttons[0]!.button.tabIndex = 0
+  const moreMenu = menu('More', [icon('more')], rest, true)
+  bar.lastElementChild!.before(moreMenu.holder)
+  styleMenu.button.tabIndex = 0
   // One stop for Tab, and arrows between the buttons, as toolbars work elsewhere.
   bar.addEventListener('keydown', (e) => {
-    const all = buttons.map((x) => x.button)
+    const all = shownIn(bar).filter((x) => !x.closest('.editor-menu'))
     const at = all.indexOf(document.activeElement as HTMLButtonElement)
     const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1 }[e.key]
     if (at < 0 || to === undefined) return
     e.preventDefault()
     const next = all[(to + all.length) % all.length]!
-    all[at]!.tabIndex = -1
-    next.tabIndex = 0
+    for (const x of all) x.tabIndex = x === next ? 0 : -1
     next.focus()
   })
 
@@ -591,9 +670,12 @@ function start(form: WriteForm) {
   }
   function draw() {
     for (const { tool, button } of buttons) {
-      if (tool.on) button.setAttribute('aria-pressed', String(tool.on(view.state)))
-      else if (tool.run !== pickImage && tool.run !== pickFile) button.disabled = !tool.run(view.state)
+      if (tool.on) button.setAttribute(button.getAttribute('role') ? 'aria-checked' : 'aria-pressed', String(tool.on(view.state)))
+      else if (!leaves.includes(tool.run)) button.disabled = !tool.run(view.state)
     }
+    const style = t(styles.find((x) => x.on!(view.state))?.label ?? 'Text')
+    styleName.textContent = style
+    styleMenu.button.setAttribute('aria-label', `${t('Text style')}: ${style}`)
     drawExtra()
     suggest()
   }
@@ -603,11 +685,11 @@ function start(form: WriteForm) {
     if (!plain) view.updateState(fresh(body.value))
     written = toMarkdown(view.state.doc)
     box.hidden = plain
+    plainBar.hidden = !plain
     body.hidden = !plain
     // A field nobody sees can't tell that it is empty, so the form does.
     body.required = plain
     form.classList.toggle('is-visual', !plain)
-    swap.textContent = t(plain ? 'Use the visual editor' : 'Write Markdown')
     form.visual = plain ? undefined : {
       insert(markdown, atEnd) {
         view.dispatch(putBlocks(view.state, toDoc(markdown).content, atEnd).tr.scrollIntoView())
@@ -616,12 +698,13 @@ function start(form: WriteForm) {
     }
     if (!plain) draw()
   }
-  swap.addEventListener('click', () => {
-    remembered.plain = !box.hidden
-    show(!box.hidden)
-    if (box.hidden) body.focus()
+  function change(plain: boolean) {
+    remembered.plain = plain
+    show(plain)
+    if (plain) body.focus()
     else view.focus()
-  })
+  }
+  swap.addEventListener('click', () => change(false))
   label.addEventListener('click', () => !box.hidden && view.focus())
   form.addEventListener('submit', (e) => {
     const { submitter } = e as SubmitEvent
@@ -630,8 +713,37 @@ function start(form: WriteForm) {
     say(t('There is no text yet.'))
     view.focus()
   })
-  body.before(box)
-  label.after(swap)
+  const composer = body.parentElement!
+  body.before(plainBar, box)
+  // A click anywhere in the empty part of the box starts writing.
+  place.addEventListener('mousedown', (e) => {
+    if (e.target !== place) return
+    e.preventDefault()
+    view.focus()
+  })
+  const main = form.querySelector<HTMLButtonElement>('button:not([name], [type=button])')
+  if (main) main.title = mac ? '⌘ Enter' : 'Ctrl+Enter'
+
+  // Shows where files can be dropped while they are held over the box.
+  if (form.dataset.images || form.dataset.files) {
+    composer.dataset.drop = t('Drop the files here')
+    let over: ReturnType<typeof setTimeout>
+    const stop = () => composer.classList.remove('dropping')
+    composer.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      composer.classList.add('dropping')
+      clearTimeout(over)
+      over = setTimeout(stop, 200)
+    })
+    composer.addEventListener('drop', (e) => {
+      stop()
+      // Next to the text, such as on the buttons, the browser would open the file instead.
+      if (e.defaultPrevented) return
+      e.preventDefault()
+      form.addFiles?.(filesOf(e.dataTransfer))
+    })
+  }
   show(remembered.plain)
 }
 

@@ -35,6 +35,7 @@ Later: paid extensions, import from other forum software.
 - **An outside account is never joined to an existing member by email alone.** The member signs in first and connects it.
 - **Passwords use scrypt from Node.js itself**, so there is no native package to build.
 - **Posts are stored as Markdown** and turned into HTML when read, so a fix to the renderer also covers old posts.
+- **The bar of the editor is one row, also on a phone.** It holds what people use most. The rest is in a menu with words next to the icons. On a phone everything is large enough for a thumb.
 - **The visual editor writes Markdown.** It is ProseMirror, which is built for this and works on phones. The text box under it stays the real form field, so writing works without it. A test checks that opening and saving a post keeps what the page shows.
 - **How lists look belongs to the look**, so a theme can choose it, the admin can change it, and the preview shows it.
 - **A section has an emoji and one of eight colours**, not a picture, so it is quick to set up and fits every theme.

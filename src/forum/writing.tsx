@@ -166,15 +166,19 @@ export function createWriting(web: Web) {
               <div class="tag-choices" data-choices="tags"></div>
             </>
           )}
-          <Field name="body" label={label} value={v.body} rows={9} required maxlength={MAX_BODY}
-            help={t('You can use Markdown: **bold**, `code`, > quote, and lists. Write @name to mention someone.')} />
-          <div class="row">
-            <button>{button}</button>
-            <button class="quiet plain-only" name="action" value="preview" formnovalidate>{t('Preview')}</button>
-            {place && <button class="quiet" name="action" value="draft" formnovalidate>{t('Save draft')}</button>}
-            {v.notice && place && <button class="link" name="action" value="discard" formnovalidate>{t('Start over')}</button>}
-            <span class="meta" role="status" data-status></span>
+          <label for="body">{label}</label>
+          <div class={title ? 'composer tall' : 'composer'}>
+            <textarea id="body" name="body" rows={title ? 10 : 5} required maxlength={MAX_BODY} aria-describedby="body-help" placeholder={t('Write here. Type @ to mention someone.')}>{v.body}</textarea>
+            {/* The main button is first, because Enter in the title presses the first one. It is shown last. */}
+            <div class="composer-foot">
+              <button>{button}</button>
+              <button class="quiet plain-only" name="action" value="preview" formnovalidate>{t('Preview')}</button>
+              {place && <button class="quiet" name="action" value="draft" formnovalidate>{t('Save draft')}</button>}
+              {v.notice && place && <button class="link" name="action" value="discard" formnovalidate>{t('Start over')}</button>}
+              <span class="meta" role="status" data-status></span>
+            </div>
           </div>
+          <p id="body-help" class="meta">{t('You can use Markdown: **bold**, `code`, > quote, and lists. Write @name to mention someone.')}</p>
           {images && (
             <div class="row uploads">
               <label for="image">{t('Image')}</label>
