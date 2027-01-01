@@ -25,6 +25,9 @@ export const Avatar = ({ name, src }: { name: string | null; src: string | null 
   <span class="avatar" aria-hidden="true">{src ? <img src={src} alt="" loading="lazy" /> : (name ?? '?').slice(0, 1).toUpperCase()}</span>
 )
 
+/** Both together, as HTML that extensions can use. */
+export const personHtml = (name: string | null, src: string | null) => <span class="by"><Avatar name={name} src={src} /><Author name={name} /></span>
+
 export const Pager = ({ path, page, pages }: { path: string; page: number; pages: number }) =>
   pages < 2 ? null : (
     <nav class="pager" aria-label={t('Pages')}>

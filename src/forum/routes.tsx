@@ -89,6 +89,7 @@ export function forumRoutes(app: App, web: Web) {
     const all = await visibleSections(forum, c)
     const below = all.filter((s) => s.parentId === section.id)
     const styles = listStyles(web, c)
+    const [notes] = await forum.ext.slot('section.header', [section], web.slotContext(c))
     return web.page(c, section.name, (
       <>
         <Crumbs home={crumbHome()} sections={await parentOf(c, section)} />
@@ -97,8 +98,9 @@ export function forumRoutes(app: App, web: Web) {
           {(!c.var.who.user || c.var.who.can('topic.create', section.id)) && <a class="button" href={`/s/${section.slug}/new`}>{t('New topic')}</a>}
         </div>
         {section.description && <p class="lead">{section.description}</p>}
+        {notes!.length > 0 && <div class="notes">{notes}</div>}
         {below.length > 0 && await sectionList(sql, c, { sections: below, all, style: styles.sections })}
-        {topics.length ? await topicList(sql, c, { topics, style: styles.topics }) : (
+        {topics.length ? await topicList(forum, c, { topics, style: styles.topics }) : (
           <div class="empty-note"><Icon name="talk" /><p>{t('No topics yet.')}{!c.var.who.user || c.var.who.can('topic.create', section.id) ? ` ${t('Start the first one.')}` : ''}</p></div>
         )}
         <Pager path={`/s/${section.slug}`} page={page} pages={q.pageOf(total)} />
@@ -145,8 +147,9 @@ export function forumRoutes(app: App, web: Web) {
     const sections = reader.moderator ? (await visibleSections(forum, c)).filter((s) => can('topic.create', s.id)) : []
     const context = web.slotContext(c, topic)
     const texts = posts.map((p) => p.body)
-    const [headers, actions, footers, bodies, tags, saved, ignored, titles] = await Promise.all([
+    const [headers, beside, actions, footers, bodies, tags, saved, ignored, titles] = await Promise.all([
       forum.ext.slot('topic.header', [topic], context),
+      forum.ext.slot('post.author', posts, context),
       forum.ext.slot('post.actions', posts, context),
       forum.ext.slot('post.footer', posts, context),
       forum.previews.cards(texts).then((cards) => renderBodies(sql, texts, { cards })).then((all) => Promise.all(all.map((body, i) => forum.ext.postHtml(body, posts[i]!)))),
@@ -181,7 +184,7 @@ export function forumRoutes(app: App, web: Web) {
           {first !== null && first > 1 && p.number === first && <p class="since">{t('New since your last visit')}</p>}
           <article class="post" id={`post-${p.number}`}>
             <header>
-              <span class="by"><Avatar name={p.author} src={p.avatar} /><Author name={p.author} />{p.authorId && titles.has(p.authorId) && <span class="tag">{titles.get(p.authorId)}</span>}<StateTag state={p.number === 1 ? topic.state : p.state} /></span>
+              <span class="by"><Avatar name={p.author} src={p.avatar} /><Author name={p.author} />{p.authorId && titles.has(p.authorId) && <span class="tag">{titles.get(p.authorId)}</span>}{beside[i]}<StateTag state={p.number === 1 ? topic.state : p.state} /></span>
               <span class="meta">
                 {p.editedAt && <>{t('Edited')} <Time at={p.editedAt} /> · </>}<a href={`/posts/${p.id}`}><Time at={p.createdAt} /></a>
               </span>

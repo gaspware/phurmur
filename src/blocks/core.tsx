@@ -73,7 +73,7 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
       const topics = await q.findTopics(sql, { sections: await within(c, data.section), readerId: c.var.who.user?.id, limit: data.limit, ...find(data) })
       if (!topics.length) return null
       if (!variants.list || variants.list === 'lines') return <Lines title={data.title} topics={topics} />
-      return <section>{data.title && <h2>{data.title}</h2>}{await topicList(sql, c, { topics, sections: await visible(c), style: styleOf(c, 'topics', variants.list) as TopicStyle })}</section>
+      return <section>{data.title && <h2>{data.title}</h2>}{await topicList(forum, c, { topics, sections: await visible(c), style: styleOf(c, 'topics', variants.list) as TopicStyle })}</section>
     },
   })
   /** One "Label | address" per line, as under Forum. A line that isn't right is left out. */

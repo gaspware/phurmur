@@ -1,3 +1,4 @@
+import type { Group } from '../core/permissions.ts'
 import { hashPassword, hashToken, newToken } from '../core/crypto.ts'
 import type { Db, Sql } from '../db/client.ts'
 import type { Member } from '../extensions/api.ts'
@@ -31,6 +32,13 @@ export async function findMember(db: Db, by: { id: string } | { username: string
     WHERE email_confirmed_at IS NOT NULL AND ${'id' in by ? db`id = ${by.id}` : db`lower(username) = lower(${by.username})`}`
   return row ?? null
 }
+
+/** The members in any of these groups, by name, without those who are suspended. */
+export const membersOf = (db: Db, groups: Group[]) => db<Member[]>`
+  SELECT id, username, created_at AS "createdAt", '/uploads/' || avatar AS avatar FROM users u
+  WHERE email_confirmed_at IS NOT NULL AND (suspended_until IS NULL OR suspended_until < now())
+    AND (${groups.some((g) => g.system === 'members')} OR EXISTS (SELECT 1 FROM user_groups x WHERE x.user_id = u.id AND x.group_id = ANY (${groups.map((g) => g.id)}::bigint[])))
+  ORDER BY lower(username) LIMIT 200`
 
 /** Finds an account by id, email, or by what someone typed as their name when signing in. */
 export async function findAccount(db: Db, by: { id: string } | { email: string } | { name: string }): Promise<Account | null> {

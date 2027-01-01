@@ -63,6 +63,8 @@ Three come with Phurmur. Turn them on under **Admin → Extensions**:
 - **Reactions**: members answer a post with an emoji. You choose which ones.
 - **Polls**: the person who starts a topic adds a question to vote on.
 
+Gaspware makes four more, each in its own repository: [badges](https://github.com/gaspware/phurmur-badges), [voting](https://github.com/gaspware/phurmur-voting) on answers and suggestions, [articles](https://github.com/gaspware/phurmur-articles), and [assigning topics](https://github.com/gaspware/phurmur-assign) to moderators.
+
 Find more, and themes, under **Admin → Marketplace**, or install a zip file. An extension from the marketplace is only installed when its checksum is the one the marketplace approved. Once a day Phurmur looks for new and withdrawn versions of what came from there and tells the admins. It never updates by itself. Change the address, or leave it empty to turn this off, at the bottom of that page.
 
 To write one, read [docs/EXTENSIONS.md](docs/EXTENSIONS.md).

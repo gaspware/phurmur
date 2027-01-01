@@ -40,7 +40,7 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 | `entry` | The file to load, `index.js` by default. |
 | `capabilities` | What it needs, see below. |
 | `hosts` | The services it contacts, such as `["api.example.com"]`. |
-| `settings` | Fields for the admin: `key`, `label`, `type` (`text`, `textarea`, `number`, `checkbox`, `select`, `secret`), and optionally `options`, `default` and `help`. Secrets are stored encrypted. |
+| `settings` | Fields for the admin: `key`, `label`, `type` (`text`, `textarea`, `number`, `checkbox`, `select`, `secret`, `sections`), and optionally `options`, `default` and `help`. Secrets are stored encrypted. `sections` lets the admin tick sections, and its value is a list of their ids. |
 | `styles`, `scripts` | Files in the `assets` folder that every page loads. Pages must keep working without the scripts. New posts can appear while a page is open. Each then sends the event `phurmur:added`, which reaches `document`. |
 
 | Capability | Allows |
@@ -56,13 +56,16 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 ## Adding to pages
 
 - `phurmur.html` builds HTML and escapes every value in it. Plain text is escaped as well.
-- `phurmur.slot(place, { prepare, render })` adds something to a page. `render(item, context, prepared)` runs for each item. `prepare(items, context)` is optional and runs once, so a page with 20 posts needs one query. The context has `member`, `can` and `topic`.
+- `phurmur.slot(place, { prepare, render })` adds something to a page. `render(item, context, prepared)` runs for each item. `prepare(items, context)` is optional and runs once, so a page with 20 posts needs one query. The context has `member`, `admin` (whether it is an admin), `can` and `topic`.
 - `phurmur.postHtml((html, post) => html)` changes a post's finished HTML. The result is not cleaned, so escape what you add.
 
 | Place | Item |
 | --- | --- |
 | `topic.header` | The topic, under its title |
-| `post.footer` | Each post, under its text |
+| `topic.row` | Each topic in a list, after its title. For something short. |
+| `section.header` | The section, under its name and description |
+| `post.author` | Each post, after the name of its author. For something short. |
+| `post.footer` | Each post, under its text. A `form` or `p` stands beside what other extensions show, and anything else gets its own line. |
 | `post.actions` | Each post, next to its date. For small buttons. |
 | `profile` | The member |
 
@@ -86,11 +89,17 @@ phurmur.block({
 - `fields`: `name`, `label`, `type` (`text`, `textarea`, `number`, `checkbox`, `select`, `url`, `image`, `section`), and optionally `options`, `default`, `help`, `min` and `max`. Options are text or `{ value, label }`. `render` always gets every field, with the right type. An `image` is a file name for `/images/<name>`, and a `section` is an id; both can be empty.
 - `variants`: looks to choose from. Each gives the block the class `v-<name>-<value>`, and the first option is the default.
 - `slots`: places for other blocks. Put `slots.<name>` into your HTML as it is.
-- The context has `member`, `can`, `topic` and `section` (null on other pages), `page` (`home`, `section`, `topic`, `profile`, `own`, `other`) and `slots`.
+- The context has `member`, `admin`, `can`, `topic` and `section` (null on other pages), `page` (`home`, `section`, `topic`, `profile`, `own`, `other`) and `slots`.
 - Return nothing to leave the block out. Check `can('section.view', id)` before you show anything from a section.
 - Style it with the tokens in [THEMES.md](THEMES.md), so it follows the theme. The class `panel` gives the usual box.
 
-`phurmur.markdown(text)` turns Markdown into HTML, with the same limits as a post.
+`phurmur.markdown(text)` turns Markdown into HTML, with the same limits as a post. `phurmur.summary(text, length)` gives its first words as `text` and its first uploaded picture as `image`, which is null without one.
+
+`phurmur.person(member or post)` shows a picture and a name that leads to the profile, as everywhere on the forum.
+
+## Looks
+
+Use the classes of the forum, so that your pages fit every theme. These stay: `panel` (a box), `list` and `lines` (on a `ul`), `row` (things beside each other), `stack` (a form), `check` (a label around a checkbox), `button` with or without `quiet`, `link` (a button that looks like a link), `tag`, `meta` (less important text), `notice`, `problem`, `scroll` (around a wide table), `unseen` (only for screen readers) and `colour-red`, `-orange`, `-yellow`, `-green`, `-teal`, `-blue`, `-purple` and `-pink`, which set `--c`. Begin the names of your own classes with the id of your extension, and use the [style tokens](THEMES.md) for colours and distances.
 
 ## Reacting
 
@@ -108,14 +117,16 @@ A topic or reply that waits for a moderator isn't there yet for extensions. Its 
 
 ## Pages and forms
 
-`phurmur.route('GET' or 'POST', path, handle)` answers at `/x/<id>/<path>`, and `phurmur.url(path)` gives that address. `:name` in the path matches one part. The handler gets `params`, `query`, `form`, `member` and `can`, and returns one of:
+`phurmur.route('GET' or 'POST', path, handle)` answers at `/x/<id>/<path>`, and `phurmur.url(path)` gives that address. `:name` in the path matches one part. The handler gets `params`, `query`, `form`, `member`, `admin` and `can`, and returns one of:
 
-- `{ title, body, status }` for a page in the forum's look
+- `{ title, body, status }` for a page in the forum's look. With `menu: 'admin'` it is one of the admin pages, and only admins get it. With `menu: 'moderation'` it belongs to the moderators' pages; check the permission yourself.
 - `{ redirect }`, the usual answer to a form
 - `{ json, status }`
 - `null` for "page not found"
 
 Forms sent from other sites are refused for you. **Check permissions in the handler**, not only where you show the button, and check `can('section.view', topic.sectionId)` before you show or change anything in a topic.
+
+`phurmur.link({ place, label, path, permission })` puts one of your pages in the menu for admins (`place: 'admin'`) or moderators (`place: 'moderation'`). With a permission, only those who have it in some section see the link.
 
 `phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `image.upload`, `file.upload`, `tag.create`, `message.send` and `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
 
@@ -125,12 +136,12 @@ Reads don't check permissions, so ask `can` before showing the result. They leav
 
 A topic has `pinned` and `locked`. A moderator can move a topic to another section or merge it into another one. A post keeps its `id` then, but gets a new `topicId` and `number`.
 
-- `phurmur.topics`: `get(id)`, `newest({ sectionId, memberId, limit })`, `url(topic, postNumber)`, `create({ sectionId, memberId, title, body })`
-- `phurmur.posts`: `get(id)`, `reply({ topicId, memberId, body })`, and for what members write or moderators do in your own forms:
+- `phurmur.topics`: `get(id)`, `list(ids)`, `newest({ sectionId, sectionIds, memberId, limit, offset })`, `url(topic, postNumber)`, `create({ sectionId, memberId, title, body })`
+- `phurmur.posts`: `get(id)`, `first(topicIds)` with the first post of each topic by the topic's id, `reply({ topicId, memberId, body })`, and for what members write or moderators do in your own forms:
   - `check({ sectionId, memberId, text })` applies the spam limits to text that isn't a post. It gives `problem`, a message for the member, or `hold`, the reason a post like it would wait for a moderator. Refuse the text then, unless the member may `moderate` the section.
   - `moderated({ post, memberId, what })` adds a line to the moderators' log. Use it when a moderator changes something that belongs to someone else.
 - `phurmur.sections`: `list()`
-- `phurmur.members`: `get(id)`, and `mail(id, { subject, text })`, which doesn't show you the address
+- `phurmur.members`: `get(id)`, `find(username)`, `who(permission, sectionId)` with those who have a permission, `can(id, permission, sectionId)` to ask about one member, and `mail(id, { subject, text })`, which doesn't show you the address
 - `phurmur.memberData({ export, remove })` is for extensions that keep something about members. `export(member)` returns what goes into the file a member can download under Account, as plain data. `remove(member)` runs after an account is deleted. Tables that refer to `public.users` with `ON DELETE CASCADE` are already cleared by then, so most extensions only need `export`.
 - `phurmur.notify(memberId, { text, path })` adds a line to the member's notifications. `path` is a page on this forum, such as `phurmur.topics.url(topic)`. Only send it to members who may see that page. Give a function that returns the same, and it runs in the language of that member. This works for `phurmur.members.mail` as well.
 

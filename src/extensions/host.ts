@@ -5,16 +5,17 @@ import { html, raw } from 'hono/html'
 import { checkBlock, type BlockInfo, type Option } from '../blocks/types.ts'
 import type { Forum } from '../core/forum.ts'
 import { formatDate, inLanguage, language, readLanguages, translator, type Texts } from '../core/i18n.ts'
-import { renderMarkdown } from '../core/markdown.ts'
+import { excerpt, firstImage, renderMarkdown } from '../core/markdown.ts'
 import { corePermissions, type PermissionDef } from '../core/permissions.ts'
 import { connect, type Sql } from '../db/client.ts'
 import { migrate } from '../db/migrate.ts'
 import * as q from '../forum/queries.ts'
-import { findMember } from '../members/queries.ts'
+import { findMember, membersOf } from '../members/queries.ts'
 import { checkPost } from '../moderation/check.ts'
 import type { FromMarketplace, Origin } from '../marketplace/marketplace.ts'
 import { log as logModeration } from '../moderation/queries.ts'
 import type { BlockContext, CheckResult, Events, ExtensionApi, Html, Member, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
+import { personHtml } from '../web/parts.tsx'
 import { parseManifest, type Capability, type Manifest } from './manifest.ts'
 import { unpack } from './package.ts'
 
@@ -39,6 +40,7 @@ type Loaded = {
   checks: ((post: any) => CheckResult | Promise<CheckResult>)[]
   permissions: PermissionDef[]
   routes: Route[]
+  links: Parameters<ExtensionApi['link']>[0][]
   jobs: Map<string, (data: any) => unknown>
   schedules: { name: string; minutes: number; run: () => unknown }[]
   stop: (() => unknown)[]
@@ -131,7 +133,7 @@ export class ExtensionHost {
 
   #settings(manifest: Manifest, stored: Record<string, unknown>): Record<string, unknown> {
     return Object.fromEntries(manifest.settings.map((f) => {
-      const empty = f.type === 'checkbox' ? false : f.type === 'number' ? 0 : f.type === 'select' ? f.options![0] : ''
+      const empty = f.type === 'checkbox' ? false : f.type === 'number' ? 0 : f.type === 'select' ? f.options![0] : f.type === 'sections' ? [] : ''
       const value = stored[f.key]
       if (value === undefined) return [f.key, f.default ?? empty]
       return [f.key, f.type === 'secret' ? this.forum.vault.open(String(value)) : value]
@@ -262,7 +264,7 @@ export class ExtensionHost {
     }
     const x: Loaded = {
       manifest, dir, assets: `/x-assets/${row.id}/${row.folder?.split('/')[1] ?? manifest.version}/`, sql: partial.sql,
-      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
+      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], links: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
     }
     partial.x = x
     const module = (await import(pathToFileURL(join(dir, manifest.entry)).href)) as { default?: Setup }
@@ -331,11 +333,21 @@ export class ExtensionHost {
         x.routes.push({ method, parts: splitPath(path), handle })
       },
       url: (path) => `/x/${id}/${splitPath(path).join('/')}`,
+      link: (def) => {
+        need('pages')
+        x.links.push(def)
+      },
+      person: (who) => personHtml(who.username ?? who.author ?? null, who.avatar) as Html,
+      summary: (text, length = 200) => ({ text: excerpt(text, length), image: firstImage(text) }),
       topics: {
         get: async (topicId) => shown(await q.findTopic(forum.sql, topicId)),
-        newest: ({ sectionId, memberId, limit = 20 } = {}) => q.findTopics(forum.sql, {
-          sections: sectionId ? [sectionId] : undefined, authorId: memberId, limit: Math.min(limit, 100),
+        newest: ({ sectionId, sectionIds, memberId, limit = 20, offset = 0 } = {}) => q.findTopics(forum.sql, {
+          sections: sectionId ? [sectionId] : sectionIds, authorId: memberId, limit: Math.min(limit, 100), offset,
         }),
+        list: async (ids) => {
+          const found = new Map((await q.findTopics(forum.sql, { ids, limit: ids.length })).map((topic) => [topic.id, topic]))
+          return ids.flatMap((topicId) => found.get(topicId) ?? [])
+        },
         url: (topic, number) => (number ? q.postPath(topic, number) : q.topicPath(topic)),
         create: async ({ memberId, ...input }) => {
           need('content.write')
@@ -347,6 +359,7 @@ export class ExtensionHost {
           const post = shown(await q.findPost(forum.sql, postId))
           return post && shown(await q.findTopic(forum.sql, post.topicId)) && post
         },
+        first: async (topicIds) => new Map((await q.openingPosts(forum.sql, topicIds)).map((post) => [post.topicId, post])),
         reply: async ({ memberId, ...input }) => {
           need('content.write')
           return forum.createReply({ ...input, authorId: memberId })
@@ -365,6 +378,18 @@ export class ExtensionHost {
       sections: { list: async () => q.listSections(forum.sql) },
       members: {
         get: (memberId) => findMember(forum.sql, { id: memberId }),
+        find: (username) => findMember(forum.sql, { username }),
+        who: (permission, sectionId) => {
+          const name = this.permissionName(id, permission)
+          return membersOf(forum.sql, forum.permissions.groups.filter((g) => forum.permissions.groupCan(g, name, sectionId)))
+        },
+        can: async (memberId, permission, sectionId) => {
+          const rows = await forum.sql<{ group: string | null }[]>`
+            SELECT x.group_id AS group FROM users u LEFT JOIN user_groups x ON x.user_id = u.id WHERE u.id = ${memberId} AND u.email_confirmed_at IS NOT NULL
+              AND (${permission === 'section.view'} OR u.suspended_until IS NULL OR u.suspended_until < now())`
+          const groups = rows.flatMap((r) => r.group ?? [])
+          return rows.length > 0 && forum.permissions.can(forum.permissions.groupsOf(groups), this.permissionName(id, permission), sectionId)
+        },
         mail: async (memberId, message) => {
           need('mail')
           const { subject, text } = await inTheirs(memberId, message)
@@ -495,6 +520,15 @@ export class ExtensionHost {
     const own = permissionId(extension, name)
     return this.forum.permissions.defs.has(own) ? own : name
   }
+
+  /** The pages extensions added to a menu, for whoever looks. */
+  links = (place: 'admin' | 'moderation', can: (permission: string, sectionId?: string) => boolean) => this.#loaded.flatMap((x) => x.links
+    .filter((l) => {
+      if (l.place !== place) return false
+      const name = l.permission && this.permissionName(x.manifest.id, l.permission)
+      return !name || can(name) || this.forum.permissions.sections.some((section) => can(name, section))
+    })
+    .map((l) => ({ extension: x.manifest.id, href: `/x/${x.manifest.id}/${splitPath(l.path).join('/')}`, label: translator(x.languages).t(l.label) })))
 
   findRoute(method: string, id: string, path: string) {
     const parts = splitPath(path)

@@ -1,7 +1,8 @@
 import { t, tn } from '../core/i18n.ts'
 import type { Db } from '../db/client.ts'
 import { StateTag } from '../moderation/parts.tsx'
-import type { C, Web } from '../web/context.tsx'
+import type { Forum } from '../core/forum.ts'
+import { slotContext, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
 import { Author, Avatar, Time } from '../web/parts.tsx'
 import * as q from './queries.ts'
@@ -128,20 +129,21 @@ export async function sectionList(db: Db, c: C, { sections, all, style }: { sect
 }
 
 /** Topics in one of three ways. With sections, each topic says where it is. */
-export async function topicList(db: Db, c: C, { topics, style, sections, toUnread }: {
+export async function topicList(forum: Forum, c: C, { topics, style, sections, toUnread }: {
   topics: q.Topic[]; style: TopicStyle; sections?: q.Section[]; toUnread?: boolean
 }) {
+  const db = forum.sql
   const ids = topics.map((x) => x.id)
-  const [unread, more, tags] = await Promise.all([unreadOf(db, c.var.who.user?.id, ids), q.topicExtras(db, ids, style === 'cards'), tagsOf(db, ids)])
-  const items = topics.map((x) => ({
-    x, ...more.get(x.id)!, isNew: unread.has(x.id), tags: tags.get(x.id), section: sections?.find((s) => s.id === x.sectionId), href: toUnread ? `/unread/${x.id}` : q.topicPath(x),
+  const [added, unread, more, tags] = await Promise.all([forum.ext.slot('topic.row', topics, slotContext(forum, c)), unreadOf(db, c.var.who.user?.id, ids), q.topicExtras(db, ids, style === 'cards'), tagsOf(db, ids)])
+  const items = topics.map((x, i) => ({
+    x, added: added[i]!, ...more.get(x.id)!, isNew: unread.has(x.id), tags: tags.get(x.id), section: sections?.find((s) => s.id === x.sectionId), href: toUnread ? `/unread/${x.id}` : q.topicPath(x),
   }))
   type Item = (typeof items)[number]
-  const Title = ({ x, isNew, href }: Item) => (
+  const Title = ({ x, isNew, href, added }: Item) => (
     <h2>
       {x.pinned && <span class="flag" title={t('Pinned')}><Icon name="pin" /><span class="unseen">{t('Pinned')}</span></span>}
       {x.locked && <span class="flag" title={t('Locked')}><Icon name="lock" /><span class="unseen">{t('Locked')}</span></span>}
-      <a href={href}>{x.title}</a> {isNew && !toUnread && <New href={`/unread/${x.id}`} />} <StateTag state={x.state} />
+      <a href={href}>{x.title}</a> {isNew && !toUnread && <New href={`/unread/${x.id}`} />} <StateTag state={x.state} />{added.length > 0 && <span class="added">{added}</span>}
     </h2>
   )
   const Where = ({ section }: Item) => (section ? <><a class={`where ${section.colour && `colour-${section.colour}`}`} href={`/s/${section.slug}`}>{section.name}</a> </> : null)

@@ -18,7 +18,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
   const draft = c.get('draft')
   const settings = forum.settings.all
   // The admin pages leave the theme out, so a mistake in it can always be undone.
-  const admin = isAdmin && c.req.path.startsWith('/admin')
+  const admin = isAdmin && (c.req.path.startsWith('/admin') || view.admin)
   const layoutOf = (page: PageKind) => draft?.layouts[page] ?? forum.themes.layout(page)
   const own = view.layout ?? (view.page && view.page !== 'own' ? layoutOf(view.page) : {})
   const site = layoutOf('site')

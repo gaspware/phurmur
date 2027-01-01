@@ -90,7 +90,7 @@ export function findingRoutes(app: App, web: Web) {
           <h1>{t('Unread')}</h1>
           {topics.length > 0 && <form method="post"><button class="button quiet">{t('Mark everything as read')}</button></form>}
         </div>
-        {topics.length ? await topicList(sql, c, { topics, sections, style: listStyles(web, c).topics, toUnread: true })
+        {topics.length ? await topicList(forum, c, { topics, sections, style: listStyles(web, c).topics, toUnread: true })
           : <div class="empty-note"><Icon name="talk" /><p>{t('You have read everything.')}</p></div>}
       </>
     ))
@@ -178,7 +178,7 @@ export function findingRoutes(app: App, web: Web) {
       <>
         <nav class="crumbs" aria-label={t('Where you are')}><a href="/tags">{t('All tags')}</a></nav>
         <h1>{tag.name}</h1>
-        {await topicList(sql, c, { topics, sections: visible, style: listStyles(web, c).topics })}
+        {await topicList(forum, c, { topics, sections: visible, style: listStyles(web, c).topics })}
         <Pager path={tagPath(tag)} page={page} pages={q.pageOf(total)} />
       </>
     ), 200, { page: null, meta: { path: `${tagPath(tag)}${page > 1 ? `?page=${page}` : ''}`, description: t('Topics about {tag}', { tag: tag.name }) } })

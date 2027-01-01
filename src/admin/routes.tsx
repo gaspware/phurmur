@@ -630,6 +630,7 @@ export function adminRoutes(app: App, web: Web) {
     const x = (await forum.ext.list()).find((e) => e.manifest.id === id)
     if (!x) return web.notFound(c)
     const { manifest: m } = x
+    const sections = m.settings.some((f) => f.type === 'sections') ? await listSections(sql) : []
     const log = await sql<{ at: Date; message: string }[]>`
       SELECT at, message FROM log WHERE source = ${`extension ${id}`} ORDER BY id DESC LIMIT 20`
     return show(c, m.name, (
@@ -647,6 +648,7 @@ export function adminRoutes(app: App, web: Web) {
           {(!x.enabled || !x.running) && (
             <form method="post" action={`/admin/extensions/${id}/on`}><button class="button">{t('Allow this and turn on')}</button></form>
           )}
+          {x.running && forum.ext.links('admin', c.var.who.can).filter((l) => l.extension === id).map((l) => <a class="button" href={l.href}>{l.label}</a>)}
           {x.enabled && <form method="post" action={`/admin/extensions/${id}/off`}><button class="button quiet">{t('Turn off')}</button></form>}
         </div>
         {m.settings.length > 0 && (
@@ -656,6 +658,15 @@ export function adminRoutes(app: App, web: Web) {
               {m.settings.map((f) => {
                 const value = x.settings[f.key]
                 if (f.type === 'checkbox') return <Check name={f.key} label={f.label} checked={value === true} />
+                if (f.type === 'sections') {
+                  return (
+                    <fieldset>
+                      <legend>{f.label}</legend>
+                      {f.help && <p class="meta">{f.help}</p>}
+                      {sections.map((s) => <label class="check"><input type="checkbox" name={`${f.key}.${s.id}`} checked={Array.isArray(value) && value.includes(s.id)} /> {s.name}</label>)}
+                    </fieldset>
+                  )
+                }
                 if (f.type === 'select') {
                   return (
                     <>
@@ -698,6 +709,10 @@ export function adminRoutes(app: App, web: Web) {
     else if (action === 'settings') {
       const values: Record<string, unknown> = {}
       for (const s of x.manifest.settings) {
+        if (s.type === 'sections') {
+          values[s.key] = forum.permissions.sections.filter((section) => f.has(`${s.key}.${section}`))
+          continue
+        }
         const text = s.type === 'secret' ? f.keep(s.key) : f.get(s.key)
         if (s.type === 'secret' && !text) continue
         if (s.type === 'number' && !Number.isFinite(Number(text || 'x'))) return extensionPage(c, id, t('{field} must be a number.', { field: s.label }))

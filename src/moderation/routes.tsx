@@ -144,6 +144,7 @@ export function moderationRoutes(app: App, web: Web) {
       <nav class="tabs" aria-label={t('Moderation')}>
         {([['/moderation', t('Waiting ({n})', { n: open.waiting })], ['/moderation/reports', t('Reports ({n})', { n: open.reports })], ['/moderation/log', t('Log')]] as const)
           .map(([href, label]) => <a href={href} aria-current={c.req.path === href ? 'page' : undefined}>{label}</a>)}
+        {forum.ext.links('moderation', c.var.who.can).map((l) => <a href={l.href}>{l.label}</a>)}
       </nav>
     </>
   )
