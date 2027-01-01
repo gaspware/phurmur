@@ -8,7 +8,7 @@ import { Author, Avatar, Pager, Time } from '../web/parts.tsx'
 import { excerpt, firstImage } from '../core/markdown.ts'
 import { listIgnored } from '../members/ignores.ts'
 import { findPage } from './pages.ts'
-import { type Found, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
+import { type Found, mayReply, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
 import { postTools, StateTag, TopicTools } from '../moderation/parts.tsx'
 import { dropDraft } from './drafts.ts'
 import { Crumbs, listStyles, SectionIcon, sectionList, Tags, topicList } from './parts.tsx'
@@ -17,7 +17,7 @@ import { tagsOf } from './tags.ts'
 import * as q from './queries.ts'
 import { firstUnread, follows, markRead, setFollow } from './reading.ts'
 import { renderBodies } from './render.ts'
-import { createWriting, mayReply, mayWithdraw, WriterTools, writingRoutes, type Written } from './writing.tsx'
+import { createWriting, mayWithdraw, WriterTools, writingRoutes, type Written } from './writing.tsx'
 
 /** Below a post: what extensions show, such as reactions, and what you can do with it. */
 const PostFoot = ({ tools, actions, footer, children }: { tools: Child[]; actions: unknown[]; footer: unknown[]; children?: Child }) => (
@@ -163,7 +163,7 @@ export function forumRoutes(app: App, web: Web) {
         <Tags tags={tags.get(topic.id)} />
         <div class="topic-bar">
           {topic.pinned && <span class="tag">{t('Pinned')}</span>}{topic.locked && <span class="tag">{t('Locked')}</span>}
-          <span class="meta">{tn('{n} reply', '{n} replies', topic.replyCount)}</span>
+          <span class="meta" data-replies>{tn('{n} reply', '{n} replies', topic.replyCount)}</span>
           {first !== null && first > 1 && <a href={q.postPath(topic, first)}>{t('Go to the first new post')}</a>}
           {user && (
             <form method="post" action={`/t/${topic.id}/follow`}>
@@ -174,6 +174,7 @@ export function forumRoutes(app: App, web: Web) {
         </div>
         {reader.moderator && <TopicTools topic={topic} sections={sections} />}
         {headers[0]!.length > 0 && <div class="notes">{headers[0]}</div>}
+        <div class="posts" data-live={page === pages ? `topic=${topic.id}` : undefined} data-new={t('New replies')}>
         {posts.map((p, i) => (
           <>
           {first !== null && first > 1 && p.number === first && <p class="since">{t('New since your last visit')}</p>}
@@ -198,6 +199,7 @@ export function forumRoutes(app: App, web: Web) {
           </article>
           </>
         ))}
+        </div>
         {!posts.length && <p>{t('The posts on this page were hidden by a moderator.')}</p>}
         <Pager path={q.topicPath(topic)} page={page} pages={pages} />
         {topic.locked && <p>{t('This topic is locked, so it takes no more replies.')}</p>}

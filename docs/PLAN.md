@@ -16,7 +16,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 10. **0.10 Beta**: the first real community opens on it. Before that: a Compose file and guide for Coolify, and a header and footer shared with the community's other sites (done).
 11. **0.11 Finding and keeping** (done): tags on topics, saving posts for later, ignoring a member, hidden spoiler text, files other than images, link previews and embedded video, and a sitemap and previews for search engines and shared links.
 12. **0.12 Private and safe** (done): private messages between two or more members, and two-step sign-in with an app or a passkey.
-13. **0.13 Live**: new posts and notifications without reloading, push notifications, email summaries, and replying by email.
+13. **0.13 Live** (done): new posts and notifications without reloading, push notifications, email summaries, and replying by email.
 14. **0.14 Growing**: trust levels that give members more rights by themselves, statistics for admins, an API for other programs, and more languages.
 15. **0.15 Official extensions**, each in its own repository: badges, voting on answers and suggestions, articles, and assigning topics to moderators. What they need that the extension API lacks is added to it, so they also test it before it is fixed.
 16. **1.0.0**: the extension API and theme format are fixed.
@@ -60,6 +60,12 @@ Later: paid extensions, import from other forum software.
 - **Having an app or a passkey turns two-step sign-in on.** There is no separate switch to forget. It also applies after a reset by email and after signing in through an outside service.
 - **Passkeys are checked with Node.js itself.** Phurmur doesn't ask who made the key, so the large part of the standard about certificates isn't needed.
 - **Passkeys belong to the forum's domain.** They stop working when it moves to another one, and passwords don't.
+- **A page hears that something is new, and then reads it from itself.** The connection only carries numbers. The page fetches a fresh copy and takes the new posts from it, so there is one way to draw a post and one place that decides who may see it.
+- **Hidden tabs aren't connected.** Browsers allow few connections to one site. A tab catches up when it is shown again.
+- **Notifications in browsers belong to a session.** Signing out, also from another device, ends them. They go through the service of the browser's maker, which can't read them.
+- **Private messages stay private there too**: the notification only says who wrote.
+- **Summaries are only for those who ask.** They hold what the member hasn't read, and there is none when that is nothing.
+- **Replying by email reads a mailbox over POP3.** Nearly every mail service has it, and it needs no large library. Each notification has its own address to answer to, which works for 60 days, for one member and one topic, and only when the email comes from that member's address. Private messages can't be answered by email, because their text isn't in the email either.
 - **Updates are never installed by themselves.** The admin is told and presses the button, because an extension is trusted code.
 - **Updates only come from where the package came from.** Another marketplace, or a file, can hold something else under the same id.
 - **The checksum comes from the marketplace too**, so it protects against a damaged or swapped file, not against a marketplace that was taken over. Signed listings can be added later.

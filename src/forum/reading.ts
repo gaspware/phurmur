@@ -6,7 +6,7 @@ import { topicColumns, type Reader, readable, type Topic } from './queries.ts'
 const DAYS = 60
 
 /** Whether topic t has something new for a member. */
-const isUnread = (db: Db, userId: string) => db`(t.state = 'shown' AND t.last_post_at > greatest(
+export const isUnread = (db: Db, userId: string) => db`(t.state = 'shown' AND t.last_post_at > greatest(
   now() - ${DAYS} * interval '1 day',
   (SELECT all_read_at FROM users WHERE id = ${userId}),
   (SELECT read_at FROM topic_reads WHERE user_id = ${userId} AND topic_id = t.id)) AND ${notIgnored(db, 't', userId)})`

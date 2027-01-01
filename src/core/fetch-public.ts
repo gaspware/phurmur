@@ -21,7 +21,7 @@ for (const [net, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], [
 export const isPublic = (ip: string) => (isIP(ip) === 4 ? !closed.check(ip) : isIP(ip) === 6 && open6.check(ip, 'ipv6') && !closed6.check(ip, 'ipv6'))
 
 export type Fetched = { url: string; type: string; data: Buffer }
-type Options = { max: number; accept: string; cut?: boolean; allow?: (ip: string) => boolean; signal?: AbortSignal }
+type Options = { max: number; accept: string; cut?: boolean; allow?: (ip: string) => boolean; signal?: AbortSignal; send?: { headers: Record<string, string>; body: Buffer } }
 
 /** Reads a page or picture from the open internet. With cut, a longer one is read up to max instead of refused. */
 export async function fetchPublic(address: string, options: Options): Promise<Fetched> {
@@ -44,7 +44,14 @@ export async function fetchPublic(address: string, options: Options): Promise<Fe
   throw new Error('too many redirects')
 }
 
-async function open(url: URL, { accept, allow = isPublic, signal }: Options): Promise<IncomingMessage> {
+/** Sends something to an address on the open internet, and returns the status it answers with. */
+export async function postPublic(address: string, { headers, body, allow }: { headers: Record<string, string>; body: Buffer; allow?: (ip: string) => boolean }): Promise<number> {
+  const res = await open(new URL(address), { max: 0, accept: '*/*', allow, signal: AbortSignal.timeout(15_000), send: { headers, body } })
+  res.destroy()
+  return res.statusCode ?? 0
+}
+
+async function open(url: URL, { accept, allow = isPublic, signal, send }: Options): Promise<IncomingMessage> {
   if (!/^https?:$/.test(url.protocol) || url.username || (url.port && allow === isPublic)) throw new Error('not an ordinary web address')
   const host = url.hostname.replace(/^\[|\]$/g, '')
   // Looked up once and then connected to, so a name can't point somewhere else a moment later.
@@ -53,12 +60,13 @@ async function open(url: URL, { accept, allow = isPublic, signal }: Options): Pr
   if (!good.length || good.length < found.length) throw new Error('not on the open internet')
   return new Promise((resolve, reject) => {
     const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
-      signal, agent: false,
-      headers: { accept, 'accept-encoding': 'identity', 'accept-language': 'en', 'user-agent': `Mozilla/5.0 (compatible; Phurmur/${version}; link preview)` },
+      signal, agent: false, method: send ? 'POST' : 'GET',
+      headers: send ? { ...send.headers, 'content-length': send.body.length, 'user-agent': `Phurmur/${version}` }
+        : { accept, 'accept-encoding': 'identity', 'accept-language': 'en', 'user-agent': `Mozilla/5.0 (compatible; Phurmur/${version}; link preview)` },
       lookup: (_host, opts, done) => (opts.all ? (done as any)(null, good) : (done as any)(null, good[0]!.address, good[0]!.family)),
     }, resolve)
     req.on('error', reject)
-    req.end()
+    req.end(send?.body)
   })
 }
 

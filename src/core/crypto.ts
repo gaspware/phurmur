@@ -1,8 +1,9 @@
 import {
-  createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions,
+  createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt, timingSafeEqual, type ScryptOptions,
 } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { toBase32 } from './totp.ts'
 
 const derive = (password: string, salt: Buffer, options: ScryptOptions) =>
   new Promise<Buffer>((resolve, reject) =>
@@ -36,7 +37,10 @@ export const hashToken = (token: string) => createHash('sha256').update(token).d
 /** Compares two secrets without revealing how much of them matched. */
 export const sameSecret = (a: string, b: string) => timingSafeEqual(hashToken(a), hashToken(b))
 
-export type Vault = { seal: (text: string) => string; open: (sealed: string) => string }
+export type Vault = { seal: (text: string) => string; open: (sealed: string) => string
+  /** Proves later that the forum wrote this text. In small letters and numbers, so it fits in an email address. */
+  mac: (text: string) => string
+}
 
 /** Encrypts secrets in the database with a key that is only on disk. */
 export async function openVault(dataDir: string): Promise<Vault> {
@@ -47,7 +51,9 @@ export async function openVault(dataDir: string): Promise<Vault> {
   })
   const key = Buffer.from(await readFile(file, 'utf8'), 'base64')
   if (key.length !== 32) throw new Error(`${file} is damaged. Restore it from a backup.`)
+  const signing = createHmac('sha256', key).update('mac').digest()
   return {
+    mac: (text) => toBase32(createHmac('sha256', signing).update(text).digest()).toLowerCase(),
     seal(text) {
       const iv = randomBytes(12)
       const cipher = createCipheriv('aes-256-gcm', key, iv)

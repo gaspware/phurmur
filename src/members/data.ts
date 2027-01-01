@@ -9,7 +9,7 @@ import { log, recount } from '../moderation/queries.ts'
 async function collect(forum: Forum, member: Member) {
   const { sql, config } = forum
   const { id } = member
-  const [profile] = await sql`SELECT username, email, email_confirmed_at, created_at, all_read_at, show_online, email_about, auto_follow,
+  const [profile] = await sql`SELECT username, email, email_confirmed_at, created_at, all_read_at, show_online, email_about, auto_follow, summary,
     suspended_until, suspended_reason, avatar, password_hash IS NOT NULL AS has_password,
     messages_from, totp_secret IS NOT NULL AS codes_from_app FROM users WHERE id = ${id}`
   const posts = await sql<{ topicId: string; title: string; number: number }[]>`
@@ -36,6 +36,7 @@ async function collect(forum: Forum, member: Member) {
     conversations: await sql`SELECT conversation_id AS conversation, read_number AS read FROM conversation_members WHERE user_id = ${id} ORDER BY conversation_id`,
     message_reports: await sql`SELECT message_id AS message, reason, created_at, handled_at FROM message_reports WHERE reporter_id = ${id} ORDER BY id`,
     passkeys: await sql`SELECT name, created_at, used_at FROM passkeys WHERE user_id = ${id} ORDER BY created_at`,
+    push_devices: await sql`SELECT endpoint, created_at FROM push_devices WHERE user_id = ${id} ORDER BY id`,
     read_topics: await sql`SELECT topic_id AS topic, read_at FROM topic_reads WHERE user_id = ${id} ORDER BY topic_id`,
     notifications: await sql`SELECT kind, topic_id AS topic, text, created_at, seen_at FROM notifications WHERE user_id = ${id} ORDER BY id`,
     warnings: await sql`SELECT reason, created_at, seen_at FROM warnings WHERE user_id = ${id} ORDER BY id`,

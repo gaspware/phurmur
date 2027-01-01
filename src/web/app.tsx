@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { readFile as readFileAsync } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -25,8 +27,9 @@ import { passwordsOn } from '../members/outside.ts'
 import { memberRoutes } from '../members/routes.tsx'
 import { setupRoutes } from '../members/setup.tsx'
 import { moderationRoutes } from '../moderation/routes.tsx'
-import { isStaff } from '../core/permissions.ts'
+import { isStaff, whoOf } from '../core/permissions.ts'
 import { createWeb, type C, type Env } from './context.tsx'
+import { liveRoute } from './live.ts'
 import { readFile } from './version.ts'
 
 const assetTypes: Record<string, string> = {
@@ -62,7 +65,7 @@ export function createApp(forum: Forum, setupCode: string) {
   })
   app.use(secureHeaders({
     contentSecurityPolicy: {
-      defaultSrc: ["'none'"], styleSrc: ["'self'"], scriptSrc: ["'self'"], connectSrc: ["'self'"], imgSrc: ["'self'"],
+      defaultSrc: ["'none'"], manifestSrc: ["'self'"], styleSrc: ["'self'"], scriptSrc: ["'self'"], connectSrc: ["'self'"], imgSrc: ["'self'"],
       fontSrc: ["'self'"], formAction: ["'self'"], baseUri: ["'none'"],
       // The layout editor shows the forum in a frame, and videos in posts play in one.
       frameSrc: ["'self'", ...frameHosts], frameAncestors: ["'self'"],
@@ -79,7 +82,7 @@ export function createApp(forum: Forum, setupCode: string) {
     return c.body(data as Uint8Array<ArrayBuffer>, 200, { 'Content-Type': type, 'Cache-Control': cache })
   }
   const file = (path: string | null) => (path ? readFileAsync(path).catch(() => null) : null)
-  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js', 'page.js', 'write.js', 'passkey.js', 'editor.js']) {
+  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js', 'page.js', 'write.js', 'passkey.js', 'live.js', 'push.js', 'editor.js']) {
     const data = new TextEncoder().encode(asset(name))
     const small = gzipSync(data)
     app.get(`/${name}`, (c) => {
@@ -103,6 +106,22 @@ export function createApp(forum: Forum, setupCode: string) {
     })
   })
   app.get('/x-assets/*', async (c) => send(c, c.req.path, await file(forum.ext.assetFile(c.req.path)), 'public, max-age=86400'))
+
+  // What a phone needs to put the forum on its home screen, and a browser to show notifications.
+  app.get('/manifest.webmanifest', (c) => {
+    const { name } = forum.settings.all
+    c.header('Cache-Control', 'public, max-age=3600')
+    return c.body(JSON.stringify({ name, short_name: name.slice(0, 30), start_url: '/', scope: '/', display: 'standalone', icons: [{ src: '/icon', sizes: 'any' }, { src: '/icon', sizes: '512x512' }] }),
+      200, { 'Content-Type': 'application/manifest+json' })
+  })
+  const ownIcon = readFileSync(fileURLToPath(new URL('../../public/icon.png', import.meta.url)))
+  app.get('/icon', async (c) => {
+    const { icon } = forum.settings.all
+    const data = icon && (await forum.images.read(icon))
+    return send(c, data ? icon : 'icon.png', data || ownIcon, 'public, max-age=3600')
+  })
+  const worker = asset('sw.js')
+  app.get('/sw.js', (c) => c.body(worker, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }))
 
   unsubscribeRoute(app, web)
   app.use(csrf({ origin: forum.config.origin }))
@@ -134,15 +153,7 @@ export function createApp(forum: Forum, setupCode: string) {
     const user = token ? await findSession(forum.sql, token) : null
     const { permissions } = forum
     const groups = permissions.groupsOf(user?.groups ?? null)
-    const isAdmin = groups.some((g) => g.system === 'admins')
-    // Admins can't be suspended, also when they became admin afterwards.
-    if (user && isAdmin) user.suspended = null
-    c.set('who', {
-      user,
-      isAdmin,
-      // Someone who is suspended keeps what they may read.
-      can: (permission, section) => (!user?.suspended || permission === 'section.view') && permissions.can(groups, permission, section),
-    })
+    c.set('who', whoOf(permissions, user))
     // Here, so it also covers the forms of extensions.
     if (user?.suspended && c.req.method === 'POST' && !mayAlways.test(c.req.path)) {
       return web.message(c, 403, t('You are suspended'), t('You can read but not write for now.'))
@@ -171,6 +182,7 @@ export function createApp(forum: Forum, setupCode: string) {
   messageRoutes(app, web)
   moderationRoutes(app, web)
   noticeRoutes(app, web)
+  liveRoute(app, web)
   findingRoutes(app, web)
   forumRoutes(app, web)
   extensionRoutes(app, web)

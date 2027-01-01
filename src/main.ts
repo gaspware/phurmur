@@ -26,6 +26,7 @@ forum.restart = () => process.kill(process.pid, 'SIGTERM')
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
+    forum.live.close()
     server.close(async () => {
       await forum.close()
       process.exit(0)

@@ -8,4 +8,4 @@ export const setMessages = (next: Record<string, string>) => void (messages = ne
 export const t = (text: string, values: Record<string, string | number> = {}): string =>
   (messages[text] ?? text).replace(/\{(\w+)\}/g, (all, key) => String(values[key] ?? all))
 
-export const tn = (one: string, many: string, n: number): string => t(n === 1 ? one : many, { n })
+export const tn = (one: string, many: string, n: number, values: Record<string, string | number> = {}): string => t(n === 1 ? one : many, { ...values, n })

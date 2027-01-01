@@ -18,6 +18,16 @@ export type Settings = {
   smtpUser: string
   smtpPassword: string
   mailFrom: string
+  /** A mailbox read over POP3, so people can answer notifications by email. inAddress is what reaches it, also with +something before the @. */
+  inHost: string
+  inPort: number
+  inUser: string
+  inPassword: string
+  inAddress: string
+  /** The key pair for notifications in browsers, as JSON. Empty until someone turns them on. */
+  pushKeys: string
+  /** An uploaded square image for tabs, home screens and notifications. */
+  icon: string
   /** An outside account service that speaks OpenID Connect. Off while the issuer is empty. */
   oidcIssuer: string
   oidcClientId: string
@@ -56,13 +66,14 @@ const defaults: Settings = {
   name: 'Phurmur', logo: '', theme: 'starter', headerLinks: [], footerLinks: [],
   signUp: false, approveFirst: 1, newcomerLinks: 1, newcomerPerHour: 5, heldWords: [],
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
+  inHost: '', inPort: 995, inUser: '', inPassword: '', inAddress: '', pushKeys: '', icon: '',
   oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false, staffTwoStep: false,
   dailyBackup: true, checkVersion: true, newVersion: null, lastVersion: '', guideDone: true,
   linkPreviews: true, fileMb: 10,
   fileTypes: ['pdf', 'txt', 'log', 'md', 'csv', 'json', 'xml', 'yml', 'yaml', 'diff', 'patch', 'zip', 'gz', '7z', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'mp3', 'ogg', 'mp4', 'webm'],
   marketplace: 'https://marketplace.gaspware.dev',
 }
-const secret: (keyof Settings)[] = ['smtpPassword', 'oidcClientSecret']
+const secret: (keyof Settings)[] = ['smtpPassword', 'oidcClientSecret', 'inPassword', 'pushKeys']
 
 /** Kept in memory and written through, so a page doesn't cost a query for its settings. */
 export class SettingsStore {

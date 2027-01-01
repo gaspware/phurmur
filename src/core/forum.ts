@@ -8,8 +8,11 @@ import { ExtensionHost } from '../extensions/host.ts'
 import { Previews } from '../forum/previews.ts'
 import * as q from '../forum/queries.ts'
 import { cleanTags } from '../forum/tags.ts'
-import { cleanUp, createUser, findMember } from '../members/queries.ts'
+import { cleanUp, createUser, findMember, findPerson } from '../members/queries.ts'
+import { Devices } from '../members/devices.ts'
+import { MailIn, mailInReady } from '../members/mail-in.ts'
 import { Notices } from '../members/notices.ts'
+import { sendSummaries } from '../members/summary.ts'
 import { cleanConversations } from '../messages/queries.ts'
 import { Backups } from '../backup/backups.ts'
 import { Marketplace } from '../marketplace/marketplace.ts'
@@ -17,8 +20,9 @@ import { openVault, type Vault } from './crypto.ts'
 import { t } from './i18n.ts'
 import { Images } from './images.ts'
 import { Jobs, type JobHandler } from './jobs.ts'
+import { Live } from './live.ts'
 import { sendMail, type Mail } from './mail.ts'
-import { Permissions } from './permissions.ts'
+import { Permissions, whoOf } from './permissions.ts'
 import { SettingsStore } from './settings.ts'
 import { Updates } from './updates.ts'
 import { Uploads } from './uploads.ts'
@@ -30,10 +34,13 @@ export class Forum {
   readonly settings: SettingsStore
   readonly permissions = new Permissions()
   readonly jobs: Jobs
+  readonly live = new Live()
   readonly ext: ExtensionHost
   readonly images: Images
   readonly uploads: Uploads
   readonly notices: Notices
+  readonly devices: Devices
+  readonly mailIn: MailIn
   readonly previews: Previews
   readonly themes: Themes
   readonly blocks: BlockTypes
@@ -50,6 +57,8 @@ export class Forum {
     this.images = new Images(sql, join(config.dataDir, 'images'))
     this.uploads = new Uploads(sql, join(config.dataDir, 'uploads'))
     this.notices = new Notices(this)
+    this.devices = new Devices(this)
+    this.mailIn = new MailIn(this)
     this.previews = new Previews(this)
     this.themes = new Themes(this)
     this.blocks = new BlockTypes(this)
@@ -60,6 +69,8 @@ export class Forum {
       mail: (mail: Mail) => sendMail(this.settings.all, mail),
       notices: (data) => this.notices.mail(data),
       'message-mail': (data) => this.notices.mailMessage(data),
+      push: (data) => this.notices.push(data),
+      'message-push': (data) => this.notices.pushMessage(data),
       'link-preview': (data) => this.previews.load(data),
     }
     this.jobs.handler = (name) => own[name] ?? this.ext.job(name)
@@ -69,6 +80,8 @@ export class Forum {
       await cleanTags(sql)
       await cleanConversations(sql)
     } }, { name: 'marketplace', minutes: 24 * 60, run: () => this.marketplace.check() },
+    { name: 'summaries', minutes: 60, run: () => sendSummaries(this) },
+    ...(mailInReady(this.settings.all) ? [{ name: 'mail-in', minutes: 1, run: () => this.mailIn.check() }] : []),
     ...(this.settings.all.checkVersion ? [{ name: 'version', minutes: 24 * 60, run: () => this.updates.check() }] : []),
     ...(this.settings.all.dailyBackup ? [{ name: 'backup', minutes: 24 * 60, run: () => this.dailyBackup() }] : []), ...this.ext.schedules()]
   }
@@ -127,9 +140,18 @@ export class Forum {
     }
   }
 
-  tellAdmins = (text: string, path: string) => this.sql`
-    INSERT INTO notifications (user_id, kind, text, path)
-    SELECT ug.user_id, 'extension', ${text.slice(0, 300)}, ${path} FROM user_groups ug JOIN groups g ON g.id = ug.group_id WHERE g.system = 'admins'`
+  async tellAdmins(text: string, path: string) {
+    await this.notices.added(await this.sql`
+      INSERT INTO notifications (user_id, kind, text, path)
+      SELECT ug.user_id, 'extension', ${text.slice(0, 300)}, ${path} FROM user_groups ug JOIN groups g ON g.id = ug.group_id WHERE g.system = 'admins'
+      RETURNING id, user_id AS "userId"`)
+  }
+
+  /** What a member may do, when they aren't on a page now. */
+  async whoIs(userId: string) {
+    const user = await findPerson(this.sql, userId)
+    return user && whoOf(this.permissions, user)
+  }
 
   log(source: string, message: string) {
     return this.sql`INSERT INTO log (source, message) VALUES (${source}, ${message.slice(0, 2000)})`.catch(console.error)
@@ -144,6 +166,7 @@ export class Forum {
   /** Followers and extensions hear about a post when everyone can see it, which may be after a moderator approved it. */
   async announce(topic: q.Topic, post: q.Post) {
     if (topic.state !== 'shown' || post.state !== 'shown') return
+    this.live.topic(topic.id)
     this.ext.emit(post.number === 1 ? 'topic.created' : 'reply.created', { topic, post })
     // Nothing that goes wrong here may look as if the post wasn't saved.
     await this.notices.written(topic, post).catch((err) => this.report('notifications', err))

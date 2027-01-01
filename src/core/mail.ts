@@ -4,6 +4,8 @@ import type { Settings } from './settings.ts'
 export type Mail = { to: string; subject: string; text: string
   /** Where the reader, or their mail program, stops messages of this kind. */
   unsubscribe?: string
+  /** Where an answer goes. */
+  replyTo?: string
 }
 
 export const mailReady = (s: Settings) => !!(s.smtpHost && s.mailFrom)
@@ -26,7 +28,8 @@ export async function sendMail(s: Settings, { unsubscribe, to, ...mail }: Mail):
     await transport.sendMail({ from: { name: s.name, address: s.mailFrom }, ...mail,
       // As an object, so it is one address and never read as a list.
       to: { name: '', address: to },
-      ...(unsubscribe && { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
+      // Out-of-office programs don't answer these.
+      headers: { 'Auto-Submitted': 'auto-generated', ...(unsubscribe && { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }) },
     })
   } finally {
     transport.close()

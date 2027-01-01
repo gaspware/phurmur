@@ -41,7 +41,7 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 | `capabilities` | What it needs, see below. |
 | `hosts` | The services it contacts, such as `["api.example.com"]`. |
 | `settings` | Fields for the admin: `key`, `label`, `type` (`text`, `textarea`, `number`, `checkbox`, `select`, `secret`), and optionally `options`, `default` and `help`. Secrets are stored encrypted. |
-| `styles`, `scripts` | Files in the `assets` folder that every page loads. Pages must keep working without the scripts. |
+| `styles`, `scripts` | Files in the `assets` folder that every page loads. Pages must keep working without the scripts. New posts can appear while a page is open. Each then sends the event `phurmur:added`, which reaches `document`. |
 
 | Capability | Allows |
 | --- | --- |

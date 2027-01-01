@@ -3,9 +3,9 @@ import { t } from '../core/i18n.ts'
 import { isStaff } from '../core/permissions.ts'
 import { pageOf } from '../forum/queries.ts'
 import { renderBodies } from '../forum/render.ts'
-import { createWriting, MAX_BODY, type Written } from '../forum/writing.tsx'
+import { createWriting, type Written } from '../forum/writing.tsx'
 import { listIgnored } from '../members/ignores.ts'
-import { NEWCOMER_POSTS } from '../moderation/check.ts'
+import { MAX_BODY, NEWCOMER_POSTS } from '../moderation/check.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
 import { Author, Avatar, Field, Pager, Problem, Time } from '../web/parts.tsx'
@@ -137,6 +137,7 @@ export function messageRoutes(app: App, web: Web) {
           <form method="post" action={`/messages/${x.id}/leave`}><button class="button quiet">{t('Leave')}</button></form>
         </div>
         {messages.length > 0 && messages[0]!.number > 1 && <p><a href={`/messages/${x.id}?before=${messages[0]!.number}`}>{t('Older messages')}</a></p>}
+        <div class="posts" data-live={before ? undefined : `conversation=${x.id}`} data-new={t('New messages')}>
         {messages.map((p, i) => (
           <>
             {p === fresh && messages[0] !== p && <p class="since">{t('New since your last visit')}</p>}
@@ -152,6 +153,7 @@ export function messageRoutes(app: App, web: Web) {
             </article>
           </>
         ))}
+        </div>
         {before ? <p><a href={`/messages/${x.id}`}>{t('To the newest messages')}</a></p>
           : mayWrite(c) && x.others.length > 0 && <WriteForm c={c} v={v} id="reply" action={`/messages/${x.id}`} place={null} label={t('Your message')} button={t('Send')} />}
       </>

@@ -4,8 +4,9 @@ import { mailReady } from '../core/mail.ts'
 import { addressed } from '../core/markdown.ts'
 import { withoutSpoilers } from '../core/spoiler.ts'
 import type { Db } from '../db/client.ts'
-import { findConversation, toMail } from '../messages/queries.ts'
+import { othersIn, findConversation, toMail } from '../messages/queries.ts'
 import { ignoredBy } from './ignores.ts'
+import { cutLine, replyAddress } from './mail-in.ts'
 import { postPath, type Post, type Topic } from '../forum/queries.ts'
 
 export type Kind = 'reply' | 'mention' | 'quote' | 'approved' | 'extension'
@@ -43,6 +44,8 @@ export function noticeText(n: Notice): string {
 
 /** Long enough to read a topic that is open, so people aren't mailed about what they see. */
 const MAIL_AFTER = 2 * 60_000
+/** For notifications in browsers. An open page has shown it by then. */
+const PUSH_AFTER = 8_000
 
 /** Tells members about what others wrote, in the forum and by email. */
 export class Notices {
@@ -84,19 +87,55 @@ export class Notices {
   async #add(kind: Kind, userIds: string[], topic: Topic, post: Post) {
     if (!userIds.length) return
     const { sql, jobs, settings } = this.forum
-    const added = await sql<{ id: string }[]>`
+    const added = await sql<{ id: string; userId: string; replies: number }[]>`
       INSERT INTO notifications (user_id, kind, actor_id, topic_id, post_id)
       SELECT id, ${kind}, ${post.authorId}, ${topic.id}, ${post.id} FROM unnest(${userIds}::bigint[]) AS id
       ON CONFLICT (user_id, topic_id) WHERE kind = 'reply' AND seen_at IS NULL DO UPDATE SET replies = notifications.replies + 1
-      RETURNING CASE WHEN replies = 1 THEN id END AS id`
+      RETURNING id, user_id AS "userId", replies`
     // One message per topic until the member has been there again.
-    const ids = added.map((r) => r.id).filter(Boolean)
+    const first = added.filter((r) => r.replies === 1)
+    const ids = first.map((r) => r.id)
+    this.forum.live.members(added.map((r) => r.userId))
+    await this.#pushLater(first)
     if (ids.length && mailReady(settings.all)) await jobs.add(sql, 'notices', { ids }, new Date(Date.now() + MAIL_AFTER))
   }
 
-  /** Someone wrote in a conversation. The forum shows it by itself, so this is only about email. */
+  /** Shows notifications that were just made on open pages, and sends them to browsers that aren't open. */
+  async added(rows: Iterable<{ id?: string; userId?: string }>) {
+    const list = [...rows] as { id: string; userId: string }[]
+    this.forum.live.members(list.map((x) => x.userId))
+    await this.#pushLater(list)
+  }
+  async #pushLater(list: { id: string; userId: string }[]) {
+    const { sql, jobs } = this.forum
+    if (!list.length) return
+    const ids = await sql<{ id: string }[]>`SELECT id FROM notifications n WHERE id = ANY (${list.map((x) => x.id)}::bigint[]) AND EXISTS (SELECT 1 FROM push_devices WHERE user_id = n.user_id)`
+    for (const { id } of ids) await jobs.add(sql, 'push', { id }, new Date(Date.now() + PUSH_AFTER))
+  }
+  /** The "push" job. */
+  async push({ id }: { id: string }) {
+    const { sql, permissions, devices } = this.forum
+    const [row] = await sql<{ userId: string }[]>`SELECT user_id AS "userId" FROM notifications WHERE id = ${id} AND seen_at IS NULL`
+    const who = row && (await this.forum.whoIs(row.userId))
+    const n = who && (await findNotice(sql, row!.userId, id, permissions.sections.filter((s) => who.can('section.view', s))))
+    if (!n) return
+    await devices.tell(row!.userId, { title: noticeText(n), path: `/notifications/${n.id}`, tag: n.topicId ? `topic-${n.topicId}` : undefined })
+  }
+  /** The "message-push" job. Like the email, it doesn't say what was written. */
+  async pushMessage({ conversationId, userId, authorId, number }: { conversationId: string; userId: string; authorId: string; number: number }) {
+    const { sql, devices } = this.forum
+    const conversation = await findConversation(sql, conversationId, userId)
+    if (!conversation || conversation.readNumber >= number) return
+    const author = conversation.others.find((x) => x.id === authorId)?.username
+    await devices.tell(userId, { title: t('{name} sent you a private message', { name: author ?? t('Someone') }), path: `/messages/${conversationId}`, tag: `conversation-${conversationId}` })
+  }
+
+  /** Someone wrote in a conversation. */
   async messaged(conversationId: string, authorId: string, number: number) {
     const { sql, jobs, settings } = this.forum
+    const others = await othersIn(sql, conversationId, authorId)
+    this.forum.live.members([authorId, ...others.map((x) => x.userId)])
+    for (const { userId, pushes } of others) if (pushes) await jobs.add(sql, 'message-push', { conversationId, userId, authorId, number }, new Date(Date.now() + PUSH_AFTER))
     if (!mailReady(settings.all)) return
     for (const { userId } of await toMail(sql, conversationId, authorId)) await jobs.add(sql, 'message-mail', { conversationId, userId, authorId, number }, new Date(Date.now() + MAIL_AFTER))
   }
@@ -134,12 +173,13 @@ export class Notices {
       const body = withoutSpoilers(n.body, `(${t('Hidden text')})`)
       const start = body.length > 1500 ? `${body.slice(0, 1500)}…` : body
       const text = start.replaceAll('](/', `](${config.origin}/`)
+      const replyTo = n.topicId && n.kind !== 'approved' ? replyAddress(this.forum, n.userId, n.topicId) : undefined
       await this.forum.mail({
-        to: n.email,
+        to: n.email, replyTo,
         subject: `[${name}] ${noticeText(n)}`.replace(/\s+/g, ' '),
         text: [
-          `${noticeText(n)}:`, ...(n.kind === 'approved' ? [] : [text]), t('Read it on {name}: {url}', { name, url: config.origin + noticePath(n) }),
-          '—', n.kind === 'reply' ? t('You get this because you follow the topic. Stop: {url}', { url: stop }) : t('Stop these messages: {url}', { url: stop }),
+          ...(replyTo ? [cutLine()] : []), `${noticeText(n)}:`, ...(n.kind === 'approved' ? [] : [text]), t('Read it on {name}: {url}', { name, url: config.origin + noticePath(n) }),
+          ...(replyTo ? [t('You can also answer this email. Everyone in the topic sees what you write.')] : []), '—', n.kind === 'reply' ? t('You get this because you follow the topic. Stop: {url}', { url: stop }) : t('Stop these messages: {url}', { url: stop }),
         ].join('\n\n'),
         unsubscribe: stop,
       })
@@ -147,17 +187,17 @@ export class Notices {
   }
 }
 
-type Stop = { user: string; topic: string | null }
+type Stop = { user: string; topic: string | null; summary?: boolean }
 /** A link that works without signing in, and only for stopping messages. */
 export const unsubscribeToken = (vault: Forum['vault'], stop: Stop) => Buffer.from(vault.seal(JSON.stringify(stop)), 'base64').toString('base64url')
 export function readUnsubscribe(vault: Forum['vault'], token: string): Stop | null {
   try {
-    const { user, topic } = JSON.parse(vault.open(Buffer.from(token, 'base64url').toString('base64')))
-    return typeof user === 'string' ? { user, topic } : null
+    const { user, topic, summary } = JSON.parse(vault.open(Buffer.from(token, 'base64url').toString('base64')))
+    return typeof user === 'string' ? { user, topic, summary } : null
   } catch {
     return null
   }
 }
-export const unsubscribe = (db: Db, { user, topic }: Stop) => (topic
+export const unsubscribe = (db: Db, { user, topic, summary }: Stop) => (summary ? db`UPDATE users SET summary = 'none' WHERE id = ${user}` : topic
   ? db`DELETE FROM follows WHERE user_id = ${user} AND topic_id = ${topic}`
-  : db`UPDATE users SET email_about = 'none' WHERE id = ${user}`)
+  : db`UPDATE users SET email_about = 'none', summary = 'none' WHERE id = ${user}`)

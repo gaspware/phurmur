@@ -2,13 +2,13 @@ import type { Child } from 'hono/jsx'
 import { raw } from 'hono/html'
 import { t } from '../core/i18n.ts'
 import { quote } from '../core/markdown.ts'
-import { checkPost } from '../moderation/check.ts'
+import { checkWritten, MAX_BODY, MAX_TITLE } from '../moderation/check.ts'
 import { log, setState } from '../moderation/queries.ts'
 import { ID, type App, type C, type Web, type Who } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
 import { Author, Field, Problem, Time } from '../web/parts.tsx'
 import { version } from '../web/version.ts'
-import { type Found, visiblePost, visibleSection, visibleTopic } from './access.ts'
+import { type Found, mayReply, visiblePost, visibleSection, visibleTopic } from './access.ts'
 import { dropDraft, findDraft, listDrafts, saveDraft, type Place } from './drafts.ts'
 import { Crumbs, Tags } from './parts.tsx'
 import * as q from './queries.ts'
@@ -16,14 +16,11 @@ import { renderBodies } from './render.ts'
 import { readTags, tagsOf, unknownTags } from './tags.ts'
 import { writeTexts } from './texts.ts'
 
-export const MAX_BODY = 20_000
-const MAX_TITLE = 150
 const MAX_TAG_TEXT = 300
 
 /** What a form for writing shows: the text so far, and what came of the button that was pressed. */
 export type Written = { title?: string; tags?: string; body: string; problem?: string; notice?: Child; preview?: string }
 
-export const mayReply = (topic: q.Topic, reader: q.Reader) => reader.moderator || (topic.state === 'shown' && !topic.locked)
 const isOwn = ({ user, can }: Who, { topic, post, section }: Found & { post: q.Post }) =>
   !!user && post.authorId === user.id && !topic.locked && can(post.number === 1 ? 'topic.create' : 'reply.create', section.id)
 export const mayEdit = (who: Who, found: Found & { post: q.Post }) => found.reader.moderator || isOwn(who, found)
@@ -54,21 +51,8 @@ export function createWriting(web: Web) {
 
   const mayNot = (c: C) => web.message(c, 403, t('You can’t write here'), t('Your account doesn’t have permission for this.'))
 
-  /** Why a post can't be saved, or why it has to wait for a moderator. */
-  async function check(c: C, post: { sectionId: string; title: string | null; body: string; postId: string | null }): Promise<{ problem?: string; hold?: string }> {
-    const { user, can } = c.var.who
-    const { id } = user!
-    if (post.title !== null && (!post.title || post.title.length > MAX_TITLE)) return { problem: t('Give the topic a title of at most 150 characters.') }
-    if (!post.body || post.body.length > MAX_BODY) return { problem: t('Write a message of at most 20,000 characters.') }
-    if (!web.limits.post.take(id)) return { problem: t('You are posting very quickly. Wait a minute and try again.') }
-    const input = { memberId: id, ...post }
-    // Moderators don't have to approve each other.
-    const moderator = can('moderate', post.sectionId)
-    const own = moderator ? {} : await checkPost(forum, input)
-    if (own.problem) return own
-    const theirs = await forum.ext.checkPost(input)
-    return { problem: theirs.problem, hold: moderator ? undefined : (own.hold ?? theirs.hold) }
-  }
+  const check = (c: C, post: { sectionId: string; title: string | null; body: string; postId: string | null }) =>
+    checkWritten(forum, web.limits.post, { id: c.var.who.user!.id, can: c.var.who.can }, post)
 
   /** The tags someone wrote with a topic, or why they can't be used. */
   async function checkTags(c: C, sectionId: string, text: string, before: string[] = []): Promise<{ names: string[]; problem?: string }> {

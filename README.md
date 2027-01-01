@@ -81,6 +81,11 @@ Only the layout editor and the previews need JavaScript. Where it is on, it also
 
 - Write with Markdown, quotes, @mentions, images, other files, hidden text, a preview and drafts. A link with a line to itself shows what is behind it, and videos from YouTube and Vimeo play in the topic. Edit or delete your own posts.
 - Follow topics and get notifications in the forum and, once email is set up, by email. Each message has a link that stops them.
+- New replies, messages and notifications appear without loading the page again.
+- Under **Account** members can turn on notifications for a phone or computer, also while the forum is closed. This needs HTTPS. On an iPhone the forum has to be on the home screen first.
+- Members can ask for a daily or weekly email with what they haven't read.
+- With a mailbox under **Admin → Email**, members can answer notifications by email. Use a mailbox of its own, because the forum deletes everything in it after reading. It needs POP3, and has to accept addresses with a plus, such as `reply+code@example.com`. A catch-all mailbox works too.
+- **Admin → Forum** has the icon for tabs, notifications and home screens.
 - Give a topic up to five tags, and find others by theirs under `/tags`. Save posts to find them again under **Saved posts**.
 - Ignore a member on their profile to see less of what they write. They aren't told.
 - Write privately to one or more members under **Messages**. Only the people in a conversation can read it. A member can choose that only moderators may start one with them.

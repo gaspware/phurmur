@@ -11,18 +11,23 @@ document.addEventListener('keydown', (e) => {
 })
 
 // Videos play where their card is. Nothing comes from the other site until someone presses Play.
-for (const card of document.querySelectorAll('.link-card[data-player]')) {
-  const button = card.querySelector('.play')
-  for (const x of card.querySelectorAll('[hidden]')) x.hidden = false
-  button.addEventListener('click', () => {
-    const frame = document.createElement('iframe')
-    Object.assign(frame, { src: card.dataset.player, title: card.querySelector('a').textContent, allowFullscreen: true, referrerPolicy: 'strict-origin-when-cross-origin' })
-    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
-    card.querySelector('img')?.remove()
-    button.replaceWith(frame)
-    frame.focus()
-  })
+function players(root) {
+  for (const card of root.querySelectorAll('.link-card[data-player]')) {
+    const button = card.querySelector('.play')
+    for (const x of card.querySelectorAll('[hidden]')) x.hidden = false
+    button.addEventListener('click', () => {
+      const frame = document.createElement('iframe')
+      Object.assign(frame, { src: card.dataset.player, title: card.querySelector('a').textContent, allowFullscreen: true, referrerPolicy: 'strict-origin-when-cross-origin' })
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
+      card.querySelector('img')?.remove()
+      button.replaceWith(frame)
+      frame.focus()
+    })
+  }
 }
+players(document)
+// Posts that came while the page was open
+document.addEventListener('phurmur:added', (e) => players(e.target))
 
 // Hidden text in a line shows after a click, or while it has the focus when there is no script.
 document.documentElement.classList.add('scripted')

@@ -1,6 +1,6 @@
 import type { Child } from 'hono/jsx'
 import { checkPassword, hashPassword } from '../core/crypto.ts'
-import { t } from '../core/i18n.ts'
+import { t, tn } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { MAX_AVATAR } from '../core/uploads.ts'
 import { listIgnored, mayBeIgnored, setIgnored } from './ignores.ts'
@@ -11,6 +11,7 @@ import { Icon } from '../web/icons.tsx'
 import { version } from '../web/version.ts'
 import { Author, Avatar, Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import { deleteMember, exportMember } from './data.ts'
+import { countDevices } from './devices.ts'
 import * as outside from './outside.ts'
 import {
   createToken, createUser, endSession, findAccount, findMember, findToken, setPassword, takeToken, usernameTaken,
@@ -295,9 +296,10 @@ export function memberRoutes(app: App, web: Web) {
   const emails = () => [
     ['all', t('about replies in topics I follow, mentions and quotes')], ['mentions', t('only when someone mentions or quotes me')], ['none', t('never')],
   ] as const
+  const summaries = () => [['none', t('never')], ['daily', t('every day')], ['weekly', t('every week')]] as const
   const accountPage = async (c: C, problem?: string, notice?: string) => {
     const user = c.var.who.user!
-    const [warnings, ignored] = await Promise.all([listWarnings(sql, user.id), listIgnored(sql, user.id)])
+    const [warnings, ignored, devices, { public: pushKey }] = await Promise.all([listWarnings(sql, user.id), listIgnored(sql, user.id), countDevices(sql, user.id), forum.devices.keys()])
     const connected = (await sql`SELECT 1 FROM outside_accounts WHERE user_id = ${user.id} AND issuer LIKE ${`${settings().oidcIssuer.replace(/\/$/, '')}%`}`).length > 0
     return web.page(c, t('Account'), (
       <>
@@ -331,6 +333,10 @@ export function memberRoutes(app: App, web: Web) {
           <select id="emailAbout" name="emailAbout">
             {emails().map(([value, label]) => <option value={value} selected={value === user.emailAbout}>{label}</option>)}
           </select>
+          <label for="summary">{t('Send me a summary of what I haven’t read')}</label>
+          <select id="summary" name="summary">
+            {summaries().map(([value, label]) => <option value={value} selected={value === user.summary}>{label}</option>)}
+          </select>
           <label for="messagesFrom">{t('Who can start a private conversation with me')}</label>
           <select id="messagesFrom" name="messagesFrom">
             <option value="all">{t('Every member')}</option><option value="staff" selected={user.messagesFrom === 'staff'}>{t('Only moderators and admins')}</option>
@@ -338,6 +344,16 @@ export function memberRoutes(app: App, web: Web) {
           <Check name="showOnline" label={t('Show me in the list of who is online')} checked={user.showOnline} />
           <button>{t('Save')}</button>
         </form>
+        <h2>{t('Notifications on this device')}</h2>
+        <p>{t('Get a notification when something is new, also when the forum isn’t open.')}{devices > 0 && ` ${tn('It is on in {n} browser.', 'It is on in {n} browsers.', devices)}`}</p>
+        <div data-push data-key={pushKey} data-denied={t('Your browser blocks notifications from this site. Allow them in its settings and try again.')}
+          data-unsupported={t('This browser can’t show notifications from here.')} data-failed={t('That didn’t work. Try again.')}
+          data-home-screen={t('On an iPhone or iPad, first choose Share and then Add to Home Screen, and open the forum from there.')}>
+          <p class="problem" role="alert" hidden></p>
+          <button type="button" class="button" data-do="on" hidden>{t('Turn on')}</button>
+          <button type="button" class="button quiet" data-do="off" hidden>{t('Turn off')}</button>
+        </div>
+        <script type="module" src={`/push.js?v=${version}`}></script>
         {outside.outsideReady(forum) && (
           <>
             <h2>{outsideLabel()}</h2>
@@ -385,8 +401,30 @@ export function memberRoutes(app: App, web: Web) {
     const f = await web.form(c)
     const about = emails().find(([value]) => value === f.get('emailAbout'))?.[0] ?? user.emailAbout
     await sql`UPDATE users SET show_online = ${f.has('showOnline')}, auto_follow = ${f.has('autoFollow')}, email_about = ${about},
+      summary = ${summaries().find(([value]) => value === f.get('summary'))?.[0] ?? user.summary},
       messages_from = ${f.has('messagesFrom') ? (f.get('messagesFrom') === 'staff' ? 'staff' : 'all') : user.messagesFrom} WHERE id = ${user.id}`
     return accountPage(c, undefined, t('Saved.'))
+  })
+  // For public/push.js
+  const text64 = (value: string) => Buffer.from(value, 'base64url')
+  app.post('/account/push', async (c) => {
+    const { user } = c.var.who
+    if (!user) return c.json({}, 401)
+    const f = await web.form(c)
+    if (!web.limits.upload.take(`push ${user.id}`)) return c.json({}, 429)
+    const good = await forum.devices.add(user.id, web.cookie.get(c, 'session')!, { endpoint: f.get('endpoint'), publicKey: text64(f.get('publicKey')), secret: text64(f.get('secret')) })
+    // Shows at once that it works.
+    if (good) void forum.devices.tell(user.id, { title: t('Notifications are on'), body: settings().name, path: '/account', tag: 'test' }, f.get('endpoint')).catch((err) => forum.report('push', err))
+    return c.json({}, good ? 200 : 400)
+  })
+  app.post('/account/push/known', async (c) => {
+    const { user } = c.var.who
+    return c.json({ known: !!user && (await sql`SELECT 1 FROM push_devices WHERE user_id = ${user.id} AND endpoint = ${(await web.form(c)).get('endpoint')}`).length > 0 })
+  })
+  app.post('/account/push/off', async (c) => {
+    const { user } = c.var.who
+    if (user) await forum.devices.remove(user.id, (await web.form(c)).get('endpoint'))
+    return c.json({})
   })
   app.post('/account/avatar', async (c) => {
     const { user } = c.var.who
