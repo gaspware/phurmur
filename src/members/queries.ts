@@ -139,6 +139,12 @@ export const newMembers = (db: Db, limit: number) => db<Member[]>`
   SELECT id, username, created_at AS "createdAt", '/uploads/' || avatar AS avatar FROM users WHERE email_confirmed_at IS NOT NULL ORDER BY id DESC LIMIT ${limit}`
 
 /** Members seen in the last 15 minutes. Those who hide it aren't counted either. */
+/** Members whose name starts with this, shortest first. */
+export const suggestMembers = (db: Db, start: string) => db<{ name: string; avatar: string | null }[]>`
+  SELECT username AS name, '/uploads/' || avatar AS avatar FROM users
+  WHERE starts_with(lower(username), ${start.toLowerCase()}) AND email_confirmed_at IS NOT NULL
+  ORDER BY length(username), lower(username) LIMIT 6`
+
 export async function onlineMembers(db: Db, limit: number): Promise<{ shown: string[]; total: number }> {
   const rows = await db<{ username: string; total: number }[]>`
     SELECT u.username, count(*) OVER ()::int AS total FROM users u

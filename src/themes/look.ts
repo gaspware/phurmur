@@ -12,16 +12,19 @@ export type Look = {
   corners: 'none' | 'small' | 'medium' | 'large'
   spacing: 'compact' | 'normal' | 'roomy'
   width: 'narrow' | 'normal' | 'wide'
+  /** How lists of sections and topics are shown. */
+  sections: 'list' | 'cards' | 'compact' | 'grouped'
+  topics: 'list' | 'cards' | 'compact'
   light: Colours
   dark: Colours
 }
 
 /** The same as in public/style.css, which is what the admin pages always use. */
 export const plainLook: Look = {
-  mode: 'auto', accent: '#a3324a', header: 'accent', text: 'system', heading: 'system',
-  size: 'normal', corners: 'medium', spacing: 'normal', width: 'normal',
-  light: { background: '#fbfaf8', panel: '#ffffff', text: '#23252b', quiet: '#5d616b', line: '#e0ddd7', link: '#1d4f91' },
-  dark: { background: '#17181c', panel: '#202228', text: '#e6e6e9', quiet: '#a5a9b4', line: '#363943', link: '#93bdf5' },
+  mode: 'auto', accent: '#0b6b6b', header: 'panel', text: 'system', heading: 'system',
+  size: 'normal', corners: 'medium', spacing: 'normal', width: 'normal', sections: 'list', topics: 'list',
+  light: { background: '#f5f6f6', panel: '#ffffff', text: '#1d2426', quiet: '#586367', line: '#dfe4e4', link: '#0a6464' },
+  dark: { background: '#121617', panel: '#1b2122', text: '#e4e9e9', quiet: '#a0acae', line: '#303839', link: '#74cfc6' },
 }
 
 /** Fonts that computers already have, so nothing is downloaded. A theme can bring its own. */
@@ -40,11 +43,12 @@ export const fontId = (font: Font) => `theme-${font.name.toLowerCase().replaceAl
 export const choices = {
   mode: ['auto', 'light', 'dark'], header: ['accent', 'panel'], size: ['small', 'normal', 'large'],
   corners: ['none', 'small', 'medium', 'large'], spacing: ['compact', 'normal', 'roomy'], width: ['narrow', 'normal', 'wide'],
+  sections: ['list', 'cards', 'compact', 'grouped'], topics: ['list', 'cards', 'compact'],
 } as const
 const sizes = { small: '.9375rem', normal: '1rem', large: '1.125rem' }
-const corners = { none: '0', small: '.2rem', medium: '.5rem', large: '1rem' }
+const corners = { none: '0', small: '.2rem', medium: '.65rem', large: '1.1rem' }
 const spaces = { compact: '.7', normal: '1', roomy: '1.35' }
-const widths = { narrow: '54rem', normal: '68rem', wide: '84rem' }
+const widths = { narrow: '54rem', normal: '72rem', wide: '84rem' }
 
 export const isColour = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 const isObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null

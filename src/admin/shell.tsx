@@ -5,20 +5,25 @@ import { Notice, Problem } from '../web/parts.tsx'
 
 /** What all admin pages share. */
 export function createShell(web: Web) {
-  const pages = () => [
-    ['/admin', t('Forum')], ['/admin/look', t('Look')], ['/admin/layout', t('Layout')], ['/admin/pages', t('Pages')],
-    ['/admin/images', t('Images')], ['/admin/themes', t('Themes')],
-    ['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')],
-    ['/admin/moderation', t('Moderation')], ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
-    ['/admin/marketplace', t('Marketplace')],
-    ['/admin/system', t('Updates and backups')],
+  const groups = () => [
+    [t('Design'), [['/admin', t('Forum')], ['/admin/look', t('Look')], ['/admin/layout', t('Layout')], ['/admin/pages', t('Pages')], ['/admin/images', t('Images')], ['/admin/themes', t('Themes')]]],
+    [t('Community'), [['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')], ['/admin/moderation', t('Moderation')]]],
+    [t('Running it'), [
+      ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
+      ['/admin/marketplace', t('Marketplace')], ['/admin/system', t('Updates and backups')],
+    ]],
   ] as const
   return {
     show: (c: C, title: string, content: Child, problem?: string) => web.page(c, `${title} · ${t('Admin')}`, (
       <div class="admin">
         <nav aria-label={t('Admin')}>
-          {pages().map(([href, label]) => (
-            <a href={href} aria-current={c.req.path === href || (href !== '/admin' && c.req.path.startsWith(`${href}/`)) ? 'page' : undefined}>{label}</a>
+          {groups().map(([name, pages]) => (
+            <div>
+              <p class="meta">{name}</p>
+              {pages.map(([href, label]) => (
+                <a href={href} aria-current={c.req.path === href || (href !== '/admin' && c.req.path.startsWith(`${href}/`)) ? 'page' : undefined}>{label}</a>
+              ))}
+            </div>
           ))}
         </nav>
         <div>

@@ -1,3 +1,4 @@
+import { excerpt, firstImage } from '../core/markdown.ts'
 import { keepUploads } from '../core/uploads.ts'
 import type { Db, Sql } from '../db/client.ts'
 
@@ -6,8 +7,10 @@ export const pageOf = (number: number) => Math.max(1, Math.ceil(number / PAGE_SI
 
 export type Section = {
   id: string; parentId: string | null; slug: string; name: string; description: string; position: number
+  /** An emoji or two letters, and the name of a colour. Both may be empty. */
+  icon: string; colour: string
 }
-export type SectionSummary = Section & { topics: number; lastPostAt: Date | null }
+export type SectionSummary = Section & { topics: number; posts: number; lastPostAt: Date | null }
 /** waiting: only the author and moderators see it, until it is approved. hidden: only moderators. */
 export type State = 'shown' | 'waiting' | 'hidden'
 export type Topic = {
@@ -36,7 +39,7 @@ export const postPath = (t: { id: string; title: string }, number: number) => {
   return `${topicPath(t)}${page > 1 ? `?page=${page}` : ''}#post-${number}`
 }
 
-const sectionColumns = (db: Db) => db`s.id, s.parent_id AS "parentId", s.slug, s.name, s.description, s.position`
+const sectionColumns = (db: Db) => db`s.id, s.parent_id AS "parentId", s.slug, s.name, s.description, s.position, s.icon, s.colour`
 export const topicColumns = (db: Db) => db`t.id, t.section_id AS "sectionId", t.title, t.author_id AS "authorId",
   u.username AS author, t.created_at AS "createdAt", t.last_post_at AS "lastPostAt", t.reply_count AS "replyCount",
   t.state, t.pinned, t.locked`
@@ -49,9 +52,33 @@ export const readable = (db: Db, table: 't' | 'p', { id, moderator }: Reader) =>
   : db`${db(table)}.state = 'shown'`)
 
 export const listSections = (db: Db) => db<SectionSummary[]>`
-  SELECT ${sectionColumns(db)}, count(t.id)::int AS topics, max(t.last_post_at) AS "lastPostAt"
+  SELECT ${sectionColumns(db)}, count(t.id)::int AS topics, coalesce(sum(t.reply_count + 1), 0)::int AS posts, max(t.last_post_at) AS "lastPostAt"
   FROM sections s LEFT JOIN topics t ON t.section_id = s.id AND t.state = 'shown'
   GROUP BY s.id ORDER BY s.position, s.id`
+
+/** The member who wrote the last post people can see in topic t. */
+const lastPoster = (db: Db) => db`LEFT JOIN LATERAL (
+    SELECT p.author_id FROM posts p WHERE p.topic_id = t.id AND p.state = 'shown' ORDER BY p.number DESC LIMIT 1
+  ) l ON true LEFT JOIN users lu ON lu.id = l.author_id`
+const lastPosterColumns = (db: Db) => db`lu.username AS "lastAuthor", '/uploads/' || lu.avatar AS "lastAvatar"`
+
+export type LatestTopic = { id: string; sectionId: string; title: string; lastPostAt: Date; lastAuthor: string | null; lastAvatar: string | null }
+/** The topic with the newest post in each of these sections. */
+export const latestTopics = (db: Db, sections: string[]) => db<LatestTopic[]>`
+  SELECT t.id, t.section_id AS "sectionId", t.title, t.last_post_at AS "lastPostAt", ${lastPosterColumns(db)}
+  FROM unnest(${sections}::bigint[]) s (id)
+  JOIN LATERAL (SELECT * FROM topics WHERE section_id = s.id AND state = 'shown' ORDER BY last_post_at DESC, id DESC LIMIT 1) t ON true
+  ${lastPoster(db)}`
+
+export type TopicExtras = { avatar: string | null; lastAuthor: string | null; lastAvatar: string | null; excerpt: string; image: string | null }
+/** What topic lists show besides the topic itself. The start of the first post only when asked for. */
+export async function topicExtras(db: Db, ids: string[], withText: boolean) {
+  const rows = !ids.length ? [] : await db<(Omit<TopicExtras, 'excerpt' | 'image'> & { id: string; body: string })[]>`
+    SELECT t.id, '/uploads/' || u.avatar AS avatar, ${lastPosterColumns(db)},
+      ${withText ? db`(SELECT left(body, 3000) FROM posts WHERE topic_id = t.id AND number = 1)` : db`''`} AS body
+    FROM topics t LEFT JOIN users u ON u.id = t.author_id ${lastPoster(db)} WHERE t.id = ANY (${ids}::bigint[])`
+  return new Map(rows.map(({ id, body, ...x }): [string, TopicExtras] => [id, { ...x, excerpt: excerpt(body, 180), image: firstImage(body) }]))
+}
 
 export async function findSection(db: Db, by: { slug: string } | { id: string }) {
   const [row] = await db<Section[]>`

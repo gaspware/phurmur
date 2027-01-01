@@ -83,7 +83,7 @@ test('editing', async () => {
   assert.equal((await bo.post(`/posts/${topic.post}/edit`, { title: '', body: 'x' })).status, 400)
   await bo.post(`/posts/${topic.post}/edit`, { title: 'First', body: 'changed' })
   const page = (await cy.get((await cy.get(`/t/${topic.id}`)).location!)).text
-  assert.match(page, /<h1>First<\/h1>[\s\S]*changed[\s\S]*Edited/)
+  assert.match(page, /<h1>First<\/h1>[\s\S]*Edited[\s\S]*changed/)
   assert.doesNotMatch(page, /Earlier versions/)
   assert.equal((await bo.get(`/posts/${topic.post}/history`)).status, 404)
   assert.match((await mo.get(`/posts/${topic.post}/history`)).text, /<h2>Frist<\/h2>[\s\S]*one/)

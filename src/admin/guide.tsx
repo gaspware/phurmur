@@ -11,19 +11,19 @@ import { createShell } from './shell.tsx'
 const steps = ['look', 'start', 'mail', 'people'] as const
 type Step = (typeof steps)[number]
 
-type NewSection = { name: string; description: string; onlyAdmins?: boolean }
+type NewSection = { name: string; description: string; icon: string; onlyAdmins?: boolean }
 const sectionSets = (): Record<string, { label: string; help: string; sections: NewSection[] }> => ({
   product: { label: t('A product or project'), help: t('News, Help, Ideas, Show and tell'), sections: [
-    { name: t('News'), description: t('What is new. Only admins start topics here.'), onlyAdmins: true },
-    { name: t('Help'), description: t('Ask, and help others.') },
-    { name: t('Ideas'), description: t('What would you like to see?') },
-    { name: t('Show and tell'), description: t('What have you made?') },
+    { name: t('News'), icon: '📣', description: t('What is new. Only admins start topics here.'), onlyAdmins: true },
+    { name: t('Help'), icon: '🙋', description: t('Ask, and help others.') },
+    { name: t('Ideas'), icon: '💡', description: t('What would you like to see?') },
+    { name: t('Show and tell'), icon: '✨', description: t('What have you made?') },
   ] },
   club: { label: t('A club or group'), help: t('News, Events, Talk, Buy and sell'), sections: [
-    { name: t('News'), description: t('What is new. Only admins start topics here.'), onlyAdmins: true },
-    { name: t('Events'), description: t('When and where we meet.') },
-    { name: t('Talk'), description: t('Everything else.') },
-    { name: t('Buy and sell'), description: t('Things looking for a new home.') },
+    { name: t('News'), icon: '📣', description: t('What is new. Only admins start topics here.'), onlyAdmins: true },
+    { name: t('Events'), icon: '📅', description: t('When and where we meet.') },
+    { name: t('Talk'), icon: '💬', description: t('Everything else.') },
+    { name: t('Buy and sell'), icon: '🏷️', description: t('Things looking for a new home.') },
   ] },
   one: { label: t('Just one section'), help: t('General. Add more when you need them.'), sections: [] },
 })
@@ -76,6 +76,12 @@ export function guideRoutes(app: App, web: Web) {
       start: async () => (
         <>
           <Choice name="front" label={t('Front page')} chosen="welcome" options={frontPages()} />
+          <Choice name="list" label={t('Lists of sections')} chosen={look.sections} options={{
+            list: { label: t('Classic list'), help: t('One row each, with the latest topic beside it') },
+            cards: { label: t('Cards'), help: t('Boxes side by side') },
+            compact: { label: t('Compact'), help: t('Short rows, for many sections') },
+            grouped: { label: t('Grouped under headings'), help: t('Main sections become headings over those inside them') },
+          }} />
           {(await untouched()) && <Choice name="sections" label={t('What is the forum for?')} chosen="product" options={sectionSets()} />}
         </>
       ),
@@ -143,6 +149,7 @@ export function guideRoutes(app: App, web: Web) {
       const { layout } = front[choice]!
       if (layout) await themes.saveLayout('home', blocks.clean(readLayout(layout, areas.home)))
       else await themes.resetLayout('home')
+      await themes.saveLook(joinLooks(themes.look, readLook({ sections: f.get('list') })), themes.css)
       const sets = sectionSets()
       const general = await untouched()
       const set = Object.hasOwn(sets, f.get('sections')) ? sets[f.get('sections')]! : null
@@ -150,8 +157,8 @@ export function guideRoutes(app: App, web: Web) {
         await sql.begin(async (tx) => {
           await tx`DELETE FROM sections WHERE id = ${general}`
           for (const [position, x] of set.sections.entries()) {
-            const [made] = await tx<{ id: string }[]>`INSERT INTO sections (slug, name, description, position)
-              VALUES (${slugify(x.name)}, ${x.name}, ${x.description}, ${position}) RETURNING id`
+            const [made] = await tx<{ id: string }[]>`INSERT INTO sections (slug, name, description, icon, position)
+              VALUES (${slugify(x.name)}, ${x.name}, ${x.description}, ${x.icon}, ${position}) RETURNING id`
             if (x.onlyAdmins) await tx`INSERT INTO permissions (group_id, section_id, permission, allowed)
               SELECT id, ${made!.id}, 'topic.create', false FROM groups WHERE system <> 'admins'`
           }

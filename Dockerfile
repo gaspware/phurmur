@@ -4,6 +4,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
 COPY src src
+COPY public public
+COPY scripts scripts
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-slim
@@ -13,7 +15,7 @@ COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/dist dist
 COPY package.json LICENSE ./
 COPY migrations migrations
-COPY public public
+COPY --from=build /app/public public
 COPY extensions extensions
 COPY themes themes
 RUN mkdir /data && chown node:node /data

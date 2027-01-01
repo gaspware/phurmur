@@ -23,11 +23,11 @@ export const listUnread = (db: Db, userId: string, sections: string[], limit: nu
   WHERE t.section_id = ANY (${sections}::bigint[]) AND ${isUnread(db, userId)}
   ORDER BY t.last_post_at DESC, t.id DESC LIMIT ${limit}`
 
-/** The number of the first post a member hasn't read, or null when they have read everything. */
+/** The number of the first post a member hasn’t read, leaving out their own, or null when they have read everything. */
 export async function firstUnread(db: Db, userId: string, topicId: string, reader: Reader): Promise<number | null> {
   const [row] = await db<{ number: number | null }[]>`
     SELECT min(p.number) AS number FROM posts p
-    WHERE p.topic_id = ${topicId} AND ${readable(db, 'p', reader)} AND p.created_at > greatest(
+    WHERE p.topic_id = ${topicId} AND ${readable(db, 'p', reader)} AND p.author_id IS DISTINCT FROM ${userId} AND p.created_at > greatest(
       (SELECT all_read_at FROM users WHERE id = ${userId}),
       (SELECT read_at FROM topic_reads WHERE user_id = ${userId} AND topic_id = ${topicId}))`
   return row?.number ?? null

@@ -1,9 +1,11 @@
 import { html } from 'hono/html'
-import { t, tn } from '../core/i18n.ts'
+import { t } from '../core/i18n.ts'
 import { findMember } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
+import { Icon } from '../web/icons.tsx'
 import { Author, Time } from '../web/parts.tsx'
 import { visibleSections, visibleTopic } from './access.ts'
+import { listStyles, topicList } from './parts.tsx'
 import * as q from './queries.ts'
 import { firstUnread, listUnread, markAllRead } from './reading.ts'
 import { renderBodies } from './render.ts'
@@ -84,19 +86,8 @@ export function findingRoutes(app: App, web: Web) {
           <h1>{t('Unread')}</h1>
           {topics.length > 0 && <form method="post"><button class="button quiet">{t('Mark everything as read')}</button></form>}
         </div>
-        {topics.length ? (
-          <ul class="list">
-            {topics.map((x) => (
-              <li>
-                <div>
-                  <h2><a href={`/unread/${x.id}`}>{x.title}</a></h2>
-                  <p class="meta">{sections.find((s) => s.id === x.sectionId)?.name}</p>
-                </div>
-                <p class="meta">{tn('{n} reply', '{n} replies', x.replyCount)}<br />{t('Latest')} <Time at={x.lastPostAt} /></p>
-              </li>
-            ))}
-          </ul>
-        ) : <p>{t('You have read everything.')}</p>}
+        {topics.length ? await topicList(sql, c, { topics, sections, style: listStyles(web, c).topics, toUnread: true })
+          : <div class="empty-note"><Icon name="talk" /><p>{t('You have read everything.')}</p></div>}
       </>
     ))
   })

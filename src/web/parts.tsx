@@ -1,11 +1,20 @@
 import type { Child } from 'hono/jsx'
-import { t } from '../core/i18n.ts'
+import { t, tn } from '../core/i18n.ts'
 
 const dateTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })
 const dateOnly = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })
-export const Time = ({ at, day }: { at: Date; day?: boolean }) => (
-  <time datetime={at.toISOString()}>{day ? dateOnly.format(at) : `${dateTime.format(at)} UTC`}</time>
-)
+/** How long ago something was, or the date when that is more than a week. The exact time shows when you point at it. */
+export const Time = ({ at, day, exact }: { at: Date; day?: boolean; exact?: boolean }) => {
+  const full = `${dateTime.format(at)} UTC`
+  return <time datetime={at.toISOString()} title={full}>{exact || +at > Date.now() + 60_000 ? full : day ? dateOnly.format(at) : ago(at)}</time>
+}
+function ago(at: Date): string {
+  const minutes = Math.floor((Date.now() - +at) / 60_000)
+  const hours = Math.floor(minutes / 60)
+  const days = Math.floor(hours / 24)
+  return minutes < 1 ? t('just now') : minutes < 60 ? t('{n} min ago', { n: minutes })
+    : hours < 24 ? tn('{n} hour ago', '{n} hours ago', hours) : days < 8 ? tn('{n} day ago', '{n} days ago', days) : dateOnly.format(at)
+}
 
 export const Problem = ({ text }: { text?: string | null }) => (text ? <p class="problem" role="alert">{text}</p> : null)
 export const Notice = ({ text }: { text?: string | null }) => (text ? <p class="notice" role="status">{text}</p> : null)
@@ -22,7 +31,14 @@ export const Pager = ({ path, page, pages }: { path: string; page: number; pages
   pages < 2 ? null : (
     <nav class="pager" aria-label={t('Pages')}>
       {page > 1 && <a rel="prev" href={`${path}?page=${page - 1}`}>{t('Previous')}</a>}
-      <span>{t('Page {page} of {pages}', { page, pages })}</span>
+      {[...new Set([1, page - 1, page, page + 1, pages])].filter((n) => n >= 1 && n <= pages).map((n, i, all) => (
+        <>
+          {i > 0 && n - all[i - 1]! > 1 && <span aria-hidden="true">…</span>}
+          {n === page
+            ? <span class="here" aria-current="page"><span class="unseen">{t('Page {page} of {pages}', { page, pages })}</span><span aria-hidden="true">{n}</span></span>
+            : <a href={n === 1 ? path : `${path}?page=${n}`} aria-label={t('Page {page}', { page: n })}>{n}</a>}
+        </>
+      ))}
       {page < pages && <a rel="next" href={`${path}?page=${page + 1}`}>{t('Next')}</a>}
     </nav>
   )

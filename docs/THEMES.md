@@ -48,7 +48,7 @@ Allowed in `files/`: `.css`, `.woff2`, `.png`, `.jpg`, `.gif`, `.webp`, `.svg`, 
 | `variants` | More looks for a block. They show up in the editor and give the block the class `v-<name>-<value>`. |
 | `layouts` | Blocks per page and area. What you leave out is empty. |
 
-`look` can have `mode` (`auto`, `light`, `dark`), `accent`, `header` (`accent`, `panel`), `text` and `heading` (fonts), `size`, `corners`, `spacing`, `width`, and the colours `background`, `panel`, `text`, `quiet`, `line` and `link` inside `light` and `dark`.
+`look` can have `mode` (`auto`, `light`, `dark`), `accent`, `header` (`accent`, `panel`), `text` and `heading` (fonts), `size`, `corners`, `spacing`, `width`, `sections` (`list`, `cards`, `compact`, `grouped`) and `topics` (`list`, `cards`, `compact`) for how lists are shown, and the colours `background`, `panel`, `text`, `quiet`, `line` and `link` inside `light` and `dark`.
 
 | Page in `layouts` | Areas |
 | --- | --- |
@@ -70,6 +70,8 @@ A block has a `type`, and optionally `data`, `variants`, `show` (`all`, `guests`
 | Admin only | `html`, which a theme can't hold |
 
 Blocks from an extension are named `<extension id>-<block>`, such as `answers-open`. On a forum without the extension they are left out.
+
+`sections` can list the sections in its own way with the variant `list`: `forum` (as the `look` says), `list`, `cards`, `compact` or `grouped`. The blocks with topics have `list` too: `lines`, `list`, `cards` or `compact`.
 
 The simplest way to see a block's fields is to place it in the editor, save the design as a theme and read `theme.json`.
 

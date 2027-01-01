@@ -33,7 +33,7 @@ export async function renderArea(web: Web, c: C, view: View, layout: Layout, are
       const context = {
         ...web.slotContext(c, view.topic ?? null)(other?.extension ?? ''), page: view.page ?? 'other', section: view.section ?? null, slots,
       }
-      piece = (core ? await core.render(data, { ...context, c }) : await other!.render(data, context as any)) as Child
+      piece = (core ? await core.render(data, { ...context, c, variants }) : await other!.render(data, context as any)) as Child
     } catch (err) {
       forum.report(other ? `extension ${other.extension}` : `block ${block.type}`, err)
     }

@@ -43,7 +43,7 @@ test('look: colours, warnings and own CSS', async () => {
   // The admin pages keep working whatever the CSS does.
   assert.doesNotMatch((await f.admin.get('/admin/look')).text, /theme\.css/)
   await f.admin.post('/admin/look/reset')
-  assert.match((await bo.get('/theme.css')).text, /--ph-accent:#a3324a/)
+  assert.match((await bo.get('/theme.css')).text, /--ph-accent:#0b6b6b/)
   await f.admin.post('/admin/look', lookForm())
 
   assert.equal(Math.round(contrast('#000000', '#ffffff')), 21)

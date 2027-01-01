@@ -50,7 +50,7 @@ export function systemRoutes(app: App, web: Web) {
             {list.map((b) => (
               <li>
                 <div>
-                  <h3><Time at={b.at} /></h3>
+                  <h3><Time at={b.at} exact /></h3>
                   <p class="meta">{[backupName(b), b.version && t('version {version}', { version: b.version }), fileSize(b.size)].filter(Boolean).join(' · ')}</p>
                 </div>
                 <div class="row">
@@ -131,7 +131,7 @@ export function systemRoutes(app: App, web: Web) {
   })
   const restorePage = (c: C, b: Backup, problem?: string) => show(c, t('Restore a backup'), (
     <>
-      <p>{t('From')} <Time at={b.at} />. {backupName(b)}.</p>
+      <p>{t('From')} <Time at={b.at} exact />. {backupName(b)}.</p>
       <p>{b.kind === 'upgrade'
         ? t('The database goes back to how it was then, and everything written since is gone. Images, themes and extensions stay as they are.')
         : t('The whole forum goes back to how it was then. Everything written or changed since is gone.')}</p>

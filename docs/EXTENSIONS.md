@@ -135,6 +135,7 @@ A topic has `pinned` and `locked`. A moderator can move a topic to another secti
 - `phurmur.notify(memberId, { text, path })` adds a line to the member's notifications. `path` is a page on this forum, such as `phurmur.topics.url(topic)`. Only send it to members who may see that page.
 
 A member and a post have `avatar`, the address of the picture or null. A post has `editedAt`, null until it is edited.
+A section has `icon`, an emoji or two letters, and `colour`, both empty when the admin chose none.
 
 ## Its own data
 
