@@ -40,6 +40,29 @@ export default async function (phurmur) {
     },
   })
 
+  phurmur.block({
+    slug: 'open',
+    name: 'Open questions',
+    description: 'Topics without a marked answer',
+    schema: {
+      fields: [
+        { name: 'title', label: 'Title', type: 'text', default: 'Open questions' },
+        { name: 'limit', label: 'How many', type: 'number', default: 5, min: 1, max: 30 },
+      ],
+    },
+    render: async ({ title, limit }, { can }) => {
+      // Only sections this person may see. A block must check that itself.
+      const sections = (await phurmur.sections.list()).filter((s) => can('section.view', s.id) && isOn({ sectionId: s.id })).map((s) => s.id)
+      const topics = await sql`SELECT t.id, t.title, t.reply_count AS "replyCount" FROM public.topics t
+        WHERE t.section_id = ANY (${sections}::bigint[]) AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.topic_id = t.id)
+        ORDER BY t.id DESC LIMIT ${limit}`
+      return topics.length > 0 && html`<section class="panel">
+        ${title && html`<h2>${title}</h2>`}
+        <ul class="lines">${topics.map((topic) => html`<li><a href="${phurmur.topics.url(topic)}">${topic.title}</a></li>`)}</ul>
+      </section>`
+    },
+  })
+
   phurmur.route('POST', ':post/:action', async ({ params, member, can }) => {
     const post = /^[1-9]\d{0,17}$/.test(params.post) ? await phurmur.posts.get(params.post) : null
     const topic = post && (await phurmur.topics.get(post.topicId))

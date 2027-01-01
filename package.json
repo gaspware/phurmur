@@ -1,8 +1,8 @@
 {
   "name": "phurmur",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Self-hosted community platform with extensions",
+  "description": "Self-hosted community platform with extensions and themes",
   "license": "MPL-2.0",
   "type": "module",
   "engines": {

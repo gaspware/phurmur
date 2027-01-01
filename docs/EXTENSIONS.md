@@ -63,6 +63,32 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 | `post.actions` | Each post, next to its date. For small buttons. |
 | `profile` | The member |
 
+## Blocks
+
+`phurmur.block({ slug, name, description, category, schema, render })` adds a block to Admin → Layout. In layouts and themes it is called `<extension id>-<slug>`, so never change the slug.
+
+```js
+phurmur.block({
+  slug: 'weather',
+  name: 'Weather',
+  schema: {
+    fields: [{ name: 'place', label: 'Place', type: 'text', default: 'Oslo' }],
+    variants: [{ name: 'size', label: 'Size', options: ['small', 'large'] }],
+    slots: ['below'],
+  },
+  render: ({ place }, { slots }) => phurmur.html`<section class="panel"><h2>${place}</h2>${slots.below}</section>`,
+})
+```
+
+- `fields`: `name`, `label`, `type` (`text`, `textarea`, `number`, `checkbox`, `select`, `url`, `image`, `section`), and optionally `options`, `default`, `help`, `min` and `max`. Options are text or `{ value, label }`. `render` always gets every field, with the right type. An `image` is a file name for `/images/<name>`, and a `section` is an id; both can be empty.
+- `variants`: looks to choose from. Each gives the block the class `v-<name>-<value>`, and the first option is the default.
+- `slots`: places for other blocks. Put `slots.<name>` into your HTML as it is.
+- The context has `member`, `can`, `topic` and `section` (null on other pages), `page` (`home`, `section`, `topic`, `profile`, `own`, `other`) and `slots`.
+- Return nothing to leave the block out. Check `can('section.view', id)` before you show anything from a section.
+- Style it with the tokens in [THEMES.md](THEMES.md), so it follows the theme. The class `panel` gives the usual box.
+
+`phurmur.markdown(text)` turns Markdown into HTML, with the same limits as a post.
+
 ## Reacting
 
 - `phurmur.on(event, run)` runs after something happened, without making the visitor wait.

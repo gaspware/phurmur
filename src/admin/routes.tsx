@@ -1,14 +1,13 @@
-import type { Child } from 'hono/jsx'
 import { t } from '../core/i18n.ts'
 import { mailReady, sendMail } from '../core/mail.ts'
 import type { Group, PermissionDef } from '../core/permissions.ts'
-import { formatLinks, isColour, parseLinks } from '../core/settings.ts'
 import { capabilities } from '../extensions/manifest.ts'
 import { listSections, findSection, slugify } from '../forum/queries.ts'
 import { callbackUrl, outsideReady } from '../members/outside.ts'
 import { validEmail } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
+import { createShell, errorText } from './shell.tsx'
 
 // PostgreSQL 18 answers 23001 where older versions answer 23503.
 const isForeignKey = (err: unknown) => ['23503', '23001'].includes((err as { code?: string }).code ?? '')
@@ -22,54 +21,7 @@ export function adminRoutes(app: App, web: Web) {
     if (!c.var.who.isAdmin) return web.notFound(c)
     await next()
   })
-
-  const pages = () => [
-    ['/admin', t('Look')], ['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')],
-    ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
-  ] as const
-  const show = (c: C, title: string, content: Child, problem?: string) => web.page(c, `${title} · ${t('Admin')}`, (
-    <div class="admin">
-      <nav aria-label={t('Admin')}>
-        {pages().map(([href, label]) => (
-          <a href={href} aria-current={c.req.path === href || (href !== '/admin' && c.req.path.startsWith(`${href}/`)) ? 'page' : undefined}>{label}</a>
-        ))}
-      </nav>
-      <div>
-        <h1>{title}</h1>
-        <Problem text={problem} />
-        {!problem && c.req.query('saved') !== undefined && <Notice text={t('Saved.')} />}
-        {content}
-      </div>
-    </div>
-  ), problem ? 400 : 200)
-  const saved = (c: C, path: string) => c.redirect(`${path}?saved`, 303)
-
-  // Look
-
-  const lookPage = (c: C, v?: Record<string, string>, problem?: string) => {
-    const s = forum.settings.all
-    return show(c, t('Look'), (
-      <form method="post" class="stack">
-        <Field name="name" label={t('Forum name')} value={v?.name ?? s.name} required maxlength={60} />
-        <Field name="accent" label={t('Accent colour')} type="color" value={v?.accent ?? s.accent} />
-        <Field name="headerLinks" label={t('Header links, one per line')} rows={4} value={v?.headerLinks ?? formatLinks(s.headerLinks)} placeholder="Website | https://example.com" />
-        <Field name="footerLinks" label={t('Footer links, one per line')} rows={4} value={v?.footerLinks ?? formatLinks(s.footerLinks)} placeholder="Privacy | https://example.com/privacy" />
-        <button>{t('Save')}</button>
-      </form>
-    ), problem)
-  }
-  app.get('/admin', (c) => lookPage(c))
-  app.post('/admin', async (c) => {
-    const v = (await web.form(c)).values('name', 'accent', 'headerLinks', 'footerLinks')
-    const header = parseLinks(v.headerLinks)
-    const footer = parseLinks(v.footerLinks)
-    if (!v.name || v.name.length > 60) return lookPage(c, v, t('Give the forum a name of at most 60 characters.'))
-    if (!isColour(v.accent)) return lookPage(c, v, t('The accent colour must look like #a3324a.'))
-    if ('error' in header) return lookPage(c, v, t('This header link doesn’t look right: {line}', { line: header.error }))
-    if ('error' in footer) return lookPage(c, v, t('This footer link doesn’t look right: {line}', { line: footer.error }))
-    await forum.settings.save(sql, { name: v.name, accent: v.accent.toLowerCase(), headerLinks: header.links, footerLinks: footer.links })
-    return saved(c, '/admin')
-  })
+  const { show, saved } = createShell(web)
 
   // Permissions, for the whole forum or one section
 
@@ -432,7 +384,6 @@ export function adminRoutes(app: App, web: Web) {
 
   // Extensions
 
-  const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
   const State = ({ x }: { x: { enabled: boolean; running: boolean } }) => (
     <span class="tag">{x.running ? t('On') : x.enabled ? t('Not running') : t('Off')}</span>
   )

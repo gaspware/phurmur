@@ -73,9 +73,9 @@ export async function testForum({ setUp = true } = {}) {
     return {
       get: (path: string) => send(path),
       post,
-      upload: (path: string, file: Uint8Array) => {
+      upload: (path: string, file: Uint8Array, name = 'extension.zip') => {
         const body = new FormData()
-        body.set('file', new File([file as Uint8Array<ArrayBuffer>], 'extension.zip'))
+        body.set('file', new File([file as Uint8Array<ArrayBuffer>], name))
         return send(path, { method: 'POST', body })
       },
       signIn: (name: string) => post('/sign-in', { name, password: PASSWORD }),

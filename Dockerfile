@@ -15,6 +15,7 @@ COPY package.json LICENSE ./
 COPY migrations migrations
 COPY public public
 COPY extensions extensions
+COPY themes themes
 RUN mkdir /data && chown node:node /data
 ENV DATA_DIR=/data
 VOLUME /data

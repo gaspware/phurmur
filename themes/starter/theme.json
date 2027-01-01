@@ -1,0 +1,23 @@
+{
+  "phurmurTheme": 1,
+  "id": "starter",
+  "name": "Starter",
+  "version": "1.0.0",
+  "description": "The theme Phurmur starts with. Change its colours, fonts and blocks to make it yours.",
+  "layouts": {
+    "site": {
+      "header": [{ "type": "brand" }, { "type": "menu", "data": { "links": "header" } }],
+      "announcement": [],
+      "footer": [{ "type": "menu", "data": { "links": "footer" } }]
+    },
+    "home": {
+      "above": [{ "type": "banner", "show": "guests" }],
+      "main": [{ "type": "sections" }],
+      "side": [{ "type": "invitation" }, { "type": "latest-topics" }, { "type": "statistics" }, { "type": "online" }],
+      "below": []
+    },
+    "section": { "above": [], "side": [], "below": [] },
+    "topic": { "above": [], "side": [], "below": [] },
+    "profile": { "side": [] }
+  }
+}

@@ -13,7 +13,7 @@ after(() => f.close())
 const idOf = async (table: string, name: string) => (await f.sql`SELECT id FROM ${f.sql(table)} WHERE name = ${name}`)[0]!.id as string
 
 test('only admins reach the admin pages', async () => {
-  for (const path of ['', '/sections', '/groups', '/members', '/sign-in', '/mail', '/extensions']) {
+  for (const path of ['', '/look', '/layout', '/pages', '/images', '/themes', '/sections', '/groups', '/members', '/sign-in', '/mail', '/extensions']) {
     assert.equal((await bo.get(`/admin${path}`)).status, 404, path)
     assert.equal((await bo.post(`/admin${path}`, { name: 'Mine' })).status, 404, path)
     assert.equal((await f.admin.get(`/admin${path}`)).status, 200, path)
@@ -23,14 +23,13 @@ test('only admins reach the admin pages', async () => {
   }
 })
 
-test('look', async () => {
-  const good = { name: 'My <forum>', accent: '#FFEE00', headerLinks: 'Home | https://example.com/', footerLinks: 'Rules | /t/1' }
+test('name and links', async () => {
+  const good = { name: 'My <forum>', logo: '', headerLinks: 'Home | https://example.com/', footerLinks: 'Rules | /t/1' }
   assert.equal((await f.admin.post('/admin', good)).status, 303)
   const home = (await bo.get('/')).text
   assert.match(home, /My &lt;forum&gt;/)
   assert.match(home, /<a href="https:\/\/example.com\/">Home<\/a>/)
-  assert.match((await bo.get('/brand.css')).text, /--accent:#ffee00;--on-accent:#000000/)
-  for (const bad of [{ accent: 'red;}' }, { headerLinks: 'x | javascript:alert(1)' }, { footerLinks: 'x | //evil.test' }, { name: '' }]) {
+  for (const bad of [{ logo: 'x.png' }, { headerLinks: 'x | javascript:alert(1)' }, { footerLinks: 'x | //evil.test' }, { name: '' }]) {
     assert.equal((await f.admin.post('/admin', { ...good, ...bad })).status, 400, JSON.stringify(bad))
   }
 })

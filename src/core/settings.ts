@@ -4,7 +4,10 @@ import type { Vault } from './crypto.ts'
 export type Link = { label: string; url: string }
 export type Settings = {
   name: string
-  accent: string
+  /** An uploaded image, by file name. */
+  logo: string
+  /** The id of the theme in use. */
+  theme: string
   headerLinks: Link[]
   footerLinks: Link[]
   /** Whether people can sign up here with an email address. */
@@ -24,7 +27,7 @@ export type Settings = {
 }
 
 const defaults: Settings = {
-  name: 'Phurmur', accent: '#a3324a', headerLinks: [], footerLinks: [],
+  name: 'Phurmur', logo: '', theme: 'starter', headerLinks: [], footerLinks: [],
   signUp: false,
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
   oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false,
@@ -59,17 +62,6 @@ export class SettingsStore {
     }
     this.#values = { ...this.#values, ...changes }
   }
-}
-
-export const isColour = (value: string) => /^#[0-9a-f]{6}$/i.test(value)
-
-/** Black or white, whichever is easier to read on the given #rrggbb colour. */
-export function textOn(colour: string): string {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const v = parseInt(colour.slice(i, i + 2), 16) / 255
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  }) as [number, number, number]
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff'
 }
 
 /** Reads one "Label | address" per line. Returns the first bad line as an error. */

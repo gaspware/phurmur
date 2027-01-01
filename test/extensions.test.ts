@@ -42,10 +42,10 @@ test('marked answers: author and moderators only, and removed without a trace', 
   const page = (await f.visitor().get(topic)).text
   assert.match(page, /Go to the answer/)
   assert.equal(page.match(/This is the answer/g)?.length, 1)
-  assert.match(page, /x-assets\/answers\/1\.0\.0\/answers\.css/)
-  assert.equal((await bo.get('/x-assets/answers/1.0.0/answers.css')).status, 200)
+  assert.match(page, /x-assets\/answers\/1\.1\.0\/answers\.css/)
+  assert.equal((await bo.get('/x-assets/answers/1.1.0/answers.css')).status, 200)
   for (const path of ['../index.js', '..%2findex.js', '%2e%2e/index.js']) {
-    assert.notEqual((await bo.get(`/x-assets/answers/1.0.0/${path}`)).status, 200, path)
+    assert.notEqual((await bo.get(`/x-assets/answers/1.1.0/${path}`)).status, 200, path)
   }
   assert.match((await f.admin.get('/admin/groups')).text, /Mark answers in other people/)
 
@@ -178,6 +178,41 @@ test('bad files are refused and leave nothing behind', async () => {
     assert.match(res.text, message)
   }
   assert.deepEqual((await readdir(root)).filter((x) => x !== 'answers'), before.filter((x) => x !== 'answers'))
+})
+
+test('blocks', async () => {
+  const setHome = (main: object[]) => f.admin.post('/admin/layout/home', { layout: JSON.stringify({ main }) })
+  await install(pack(`export default (p) => {
+    p.block({
+      slug: 'box', name: 'Box',
+      schema: { fields: [{ name: 'size', label: 'Size', type: 'number', default: 2, max: 9 }, { name: 'link', label: 'Link', type: 'url' }], slots: ['inside'], variants: [{ name: 'tone', label: 'Tone', options: ['calm', 'loud'] }] },
+      render: ({ size, link }, { page, member, slots }) => p.html\`<i>\${size}\${link}\${page}\${member?.username}</i>\${slots.inside}\${p.markdown('*md*')}\`,
+    })
+    p.block({ slug: 'bad', name: 'Bad', render: () => { throw new Error('bad block') } })
+    p.block({ slug: 'plain', name: 'Plain', render: () => '<u>' })
+  }`, { version: '3.0.0' }))
+  await turn('demo', 'on')
+  assert.equal((await setHome([
+    { type: 'demo-box', data: { size: 99, link: 'javascript:x' }, variants: { tone: 'loud' }, slots: { inside: [{ type: 'heading', data: { text: 'In <it>' } }] } },
+    { type: 'demo-bad' }, { type: 'demo-plain' },
+  ])).status, 200)
+  const { text } = await bo.get('/')
+  assert.match(text, /b-demo-box v-tone-loud"><i>9homebo<\/i><div class="block b-heading[^>]*><h2>In &lt;it&gt;<\/h2><\/div><p><em>md<\/em>/)
+  assert.match(text, /&lt;u&gt;/)
+  assert.ok(f.errors.some((e) => e.includes('demo: bad block')))
+  await turn('demo', 'off')
+  assert.equal((await bo.get('/')).status, 200)
+  await turn('demo', 'on')
+  assert.match((await bo.get('/')).text, /<i>9homebo/)
+  for (const bad of ["{ slug: 'x y', name: 'X' }", "{ slug: 'a', name: 'A', schema: { fields: [{ name: 'h', label: 'H', type: 'html' }] } }"]) {
+    await install(pack(`export default (p) => p.block(${bad})`, { version: '3.0.1' }))
+    assert.match((await f.admin.get('/admin/extensions/demo')).text, /Block &quot;/)
+  }
+  // The one that comes with Phurmur: open questions, without those that have an answer.
+  await turn('answers', 'on')
+  await setHome([{ type: 'answers-open', data: { limit: 30 } }])
+  assert.match((await bo.get('/')).text, /Open questions[\s\S]*href="\/t\//)
+  await f.admin.post('/admin/layout/home/reset')
 })
 
 test('safe mode starts without extensions', async () => {

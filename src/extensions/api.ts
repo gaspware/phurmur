@@ -1,4 +1,5 @@
 import type { html } from 'hono/html'
+import type { BlockInfo } from '../blocks/types.ts'
 import type { Sql } from '../db/client.ts'
 import type { Post, Section, Topic } from '../forum/queries.ts'
 
@@ -37,6 +38,16 @@ export type Viewer = {
 
 export type SlotContext = Viewer & { topic: Topic | null }
 
+/** What a block knows about the page it is on. */
+export type BlockContext = SlotContext & {
+  /** home, section, topic, profile, own (the admin's own pages) or other. */
+  page: string
+  section: Section | null
+  /** The finished blocks inside this one, by slot. Put them into html`...` as they are. */
+  slots: Record<string, unknown[]>
+}
+export type { BlockInfo }
+
 export type RouteRequest = Viewer & {
   params: Record<string, string>
   query: Record<string, string>
@@ -71,6 +82,13 @@ export type ExtensionApi = {
       render: (item: Slots[S], context: SlotContext, prepared: D) => Awaitable<Html>
     },
   ) => void
+  /**
+   * Adds a block to the layout editor. Its name in layouts and themes is <extension id>-<slug>.
+   * data holds the fields of the schema, always complete. Return nothing to leave the block out.
+   */
+  block: (def: BlockInfo & { render: (data: Record<string, any>, context: BlockContext) => Awaitable<Html> }) => void
+  /** Turns Markdown into HTML, with the same limits as a post. */
+  markdown: (text: string) => Html
   /** Changes the finished HTML of a post. The result is not cleaned, so escape what you add. */
   postHtml: (change: (html: string, post: Post) => Awaitable<string>) => void
   /** Looks at a new topic or reply before it is saved. Return a message to refuse it. */
