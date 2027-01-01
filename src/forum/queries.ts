@@ -52,13 +52,28 @@ export const listTopics = (db: Db, sectionId: string, page: number) => db<Topic[
   WHERE t.section_id = ${sectionId} ORDER BY t.last_post_at DESC, t.id DESC
   LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`
 
-/** The newest topics, by one member and in the given sections when those are set. */
-export const newestTopics = (db: Db, options: { sections?: string[]; authorId?: string; limit: number }) => db<Topic[]>`
+export type TopicSearch = {
+  sections?: string[]; authorId?: string; limit: number
+  /** new: newest first. active: latest reply first. popular: most replies first. */
+  order?: 'new' | 'active' | 'popular'
+  /** Only topics with a post in the last days. */
+  days?: number
+  unanswered?: boolean
+}
+/** Topics across sections, newest first unless told otherwise. */
+export const findTopics = (db: Db, { sections, authorId, limit, order = 'new', days, unanswered }: TopicSearch) => db<Topic[]>`
   SELECT ${topicColumns(db)} FROM topics t LEFT JOIN users u ON u.id = t.author_id
   WHERE true
-    ${options.sections ? db`AND t.section_id = ANY (${options.sections}::bigint[])` : db``}
-    ${options.authorId ? db`AND t.author_id = ${options.authorId}` : db``}
-  ORDER BY t.id DESC LIMIT ${options.limit}`
+    ${sections ? db`AND t.section_id = ANY (${sections}::bigint[])` : db``}
+    ${authorId ? db`AND t.author_id = ${authorId}` : db``}
+    ${days ? db`AND t.last_post_at > now() - ${days} * interval '1 day'` : db``}
+    ${unanswered ? db`AND t.reply_count = 0` : db``}
+  ORDER BY ${{ new: db`t.id DESC`, active: db`t.last_post_at DESC, t.id DESC`, popular: db`t.reply_count DESC, t.id DESC` }[order]}
+  LIMIT ${limit}`
+
+/** Topics and posts in each section. */
+export const countPosts = (db: Db) => db<{ sectionId: string; topics: number; posts: number }[]>`
+  SELECT section_id AS "sectionId", count(*)::int AS topics, sum(reply_count + 1)::int AS posts FROM topics GROUP BY section_id`
 
 export async function findTopic(db: Db, id: string) {
   const [row] = await db<Topic[]>`

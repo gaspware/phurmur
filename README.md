@@ -1,8 +1,8 @@
 # Phurmur
 
-A self-hosted community platform: forum, members, groups and permissions, with an extension system. It needs a server with Docker and brings its own PostgreSQL database. Pages work without JavaScript.
+A self-hosted community platform: forum, members, groups and permissions, with extensions, themes and a layout editor. It needs a server with Docker and brings its own PostgreSQL database. Pages work without JavaScript.
 
-**Early development.** Moderation, themes and backups are still missing, so don't open it to the public yet. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
+**Early development.** Moderation and backups are still missing, so don't open it to the public yet. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
 
 ## Install
 
@@ -21,13 +21,22 @@ The log shows an address and a setup code. Open the address, enter the code and 
 | `SAFE_MODE` | `true` starts without extensions, and always allows signing in with a password. |
 | `DATABASE_URL`, `PORT`, `DATA_DIR` | Set by `compose.yaml` and the image. |
 
-The database is updated when Phurmur starts. Before you upgrade, back up both the database and the `data` volume. The volume holds the key for stored passwords, so one is incomplete without the other.
+The database is updated when Phurmur starts. Before you upgrade, back up both the database and the `data` volume. The volume holds images, themes, extensions and the key for stored passwords, so one is incomplete without the other.
 
 Run one copy at a time. Some limits and settings are kept in memory.
 
 ## Extensions
 
 Install them as zip files under Admin → Extensions. To write one, read [docs/EXTENSIONS.md](docs/EXTENSIONS.md). **Marked answers** comes with Phurmur and is also the example.
+
+## Design
+
+- **Admin → Look**: colours, fonts, corners, spacing, light and dark mode, and your own CSS, with a live preview.
+- **Admin → Layout**: place blocks around the forum's own content, such as latest topics, a welcome banner or an invitation to join.
+- **Admin → Pages**: your own pages made of blocks, such as rules.
+- **Admin → Themes**: install a theme, or save your design as one. [docs/THEMES.md](docs/THEMES.md) has the format.
+
+Only the layout editor and the previews need JavaScript.
 
 ## Develop
 

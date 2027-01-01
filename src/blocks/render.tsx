@@ -1,0 +1,48 @@
+import type { Child } from 'hono/jsx'
+import { t } from '../core/i18n.ts'
+import type { C, Web } from '../web/context.tsx'
+import type { Section, Topic } from '../forum/queries.ts'
+import type { Block, Layout, PageKind } from './layout.ts'
+import { readData, readVariants } from './types.ts'
+
+/** Which layout a page uses, and what it is about. Pages without one only get the header and footer. */
+export type View = { page: PageKind | 'own' | null; topic?: Topic | null; section?: Section | null; layout?: Layout }
+
+/** Shows the blocks of one area. A block that fails is logged and left out. */
+export async function renderArea(web: Web, c: C, view: View, layout: Layout, area: string): Promise<Child[]> {
+  const { forum } = web
+  const { user } = c.var.who
+  const editing = !!c.get('draft')
+
+  const one = async (block: Block, path: string): Promise<Child> => {
+    if (block.show !== 'all' && !editing && (block.show === 'members') !== !!user) return null
+    if (block.show !== 'all' && editing && c.get('asGuest') && block.show === 'members') return null
+    const core = forum.blocks.core(block.type)
+    const other = core ? undefined : forum.ext.blocks.get(block.type)
+    const def = core ?? other?.def
+    // From an extension that is off, or a theme made for one that isn't here.
+    if (!def) return editing ? <div class="block-note" data-block={path}>{t('“{block}” needs an extension that isn’t on.', { block: block.type })}</div> : null
+    const schema = def.schema ?? {}
+    const variants = readVariants(forum.blocks.variants(block.type), block.variants)
+    let piece: Child
+    try {
+      const data = readData(schema.fields ?? [], block.data)
+      const slots = Object.fromEntries(await Promise.all((schema.slots ?? []).map(async (name) => [name, await list(block.slots[name] ?? [], `${path}/${name}`)] as const)))
+      const context = {
+        ...web.slotContext(c, view.topic ?? null)(other?.extension ?? ''), page: view.page ?? 'other', section: view.section ?? null, slots,
+      }
+      piece = (core ? await core.render(data, { ...context, c }) : await other!.render(data, context as any)) as Child
+    } catch (err) {
+      forum.report(other ? `extension ${other.extension}` : `block ${block.type}`, err)
+    }
+    if (piece === null || piece === undefined || piece === false || piece === '') {
+      return editing ? <div class="block-note" data-block={path}>{t('{block}: nothing to show here right now.', { block: def.name })}</div> : null
+    }
+    const names = ['block', `b-${block.type}`, ...Object.entries(variants).map(([k, v]) => `v-${k}-${v}`)]
+    return <div class={names.join(' ')} data-block={editing ? path : undefined}>{piece}</div>
+  }
+  const list = async (blocks: Block[], path: string) =>
+    (await Promise.all(blocks.map((b, i) => one(b, `${path}/${i}`)))).filter((x) => x !== null)
+
+  return list(layout[area] ?? [], area)
+}

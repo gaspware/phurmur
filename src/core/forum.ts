@@ -1,4 +1,6 @@
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BlockTypes } from '../blocks/registry.ts'
 import type { Config } from '../config.ts'
 import { connect, type Db, type Sql } from '../db/client.ts'
 import { migrate } from '../db/migrate.ts'
@@ -7,10 +9,12 @@ import * as q from '../forum/queries.ts'
 import { cleanUp, createUser, findMember } from '../members/queries.ts'
 import { openVault, type Vault } from './crypto.ts'
 import { t } from './i18n.ts'
+import { Images } from './images.ts'
 import { Jobs } from './jobs.ts'
 import { sendMail, type Mail } from './mail.ts'
 import { Permissions } from './permissions.ts'
 import { SettingsStore } from './settings.ts'
+import { Themes } from '../themes/store.ts'
 
 /** Everything the web pages, jobs and extensions share. One per process. */
 export class Forum {
@@ -18,11 +22,17 @@ export class Forum {
   readonly permissions = new Permissions()
   readonly jobs: Jobs
   readonly ext: ExtensionHost
+  readonly images: Images
+  readonly themes: Themes
+  readonly blocks: BlockTypes
 
   private constructor(readonly config: Config, readonly sql: Sql, readonly vault: Vault) {
     this.settings = new SettingsStore(vault)
     this.jobs = new Jobs(sql, (source, err) => this.report(source, err))
     this.ext = new ExtensionHost(this)
+    this.images = new Images(sql, join(config.dataDir, 'images'))
+    this.themes = new Themes(this)
+    this.blocks = new BlockTypes(this)
     this.jobs.handler = (name) => (name === 'mail' ? (mail: Mail) => sendMail(this.settings.all, mail) : this.ext.job(name))
     this.jobs.schedules = () => [{ name: 'clean-up', minutes: 60, run: () => cleanUp(sql) }, ...this.ext.schedules()]
   }
@@ -37,6 +47,7 @@ export class Forum {
       const forum = new Forum(config, sql, vault)
       await forum.settings.load(sql)
       await forum.permissions.load(sql)
+      await forum.themes.load()
       await forum.ext.start()
       return forum
     } catch (err) {

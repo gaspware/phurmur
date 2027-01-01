@@ -1,0 +1,33 @@
+import type { Child } from 'hono/jsx'
+import { t } from '../core/i18n.ts'
+import type { C, Web } from '../web/context.tsx'
+import { Notice, Problem } from '../web/parts.tsx'
+
+/** What all admin pages share. */
+export function createShell(web: Web) {
+  const pages = () => [
+    ['/admin', t('Forum')], ['/admin/look', t('Look')], ['/admin/layout', t('Layout')], ['/admin/pages', t('Pages')],
+    ['/admin/images', t('Images')], ['/admin/themes', t('Themes')],
+    ['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')],
+    ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
+  ] as const
+  return {
+    show: (c: C, title: string, content: Child, problem?: string) => web.page(c, `${title} · ${t('Admin')}`, (
+      <div class="admin">
+        <nav aria-label={t('Admin')}>
+          {pages().map(([href, label]) => (
+            <a href={href} aria-current={c.req.path === href || (href !== '/admin' && c.req.path.startsWith(`${href}/`)) ? 'page' : undefined}>{label}</a>
+          ))}
+        </nav>
+        <div>
+          <h1>{title}</h1>
+          <Problem text={problem} />
+          {!problem && c.req.query('saved') !== undefined && <Notice text={t('Saved.')} />}
+          {content}
+        </div>
+      </div>
+    ), problem ? 400 : 200),
+    saved: (c: C, path: string) => c.redirect(`${path}?saved`, 303),
+  }
+}
+export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))

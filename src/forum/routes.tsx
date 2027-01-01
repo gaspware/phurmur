@@ -1,8 +1,11 @@
 import { raw } from 'hono/html'
+import { everyBlock } from '../blocks/layout.ts'
 import { t, tn } from '../core/i18n.ts'
 import { renderMarkdown } from '../core/markdown.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Author, Field, Pager, Problem, Time } from '../web/parts.tsx'
+import { findPage } from './pages.ts'
+import { Crumbs, SectionList } from './parts.tsx'
 import * as q from './queries.ts'
 
 const MAX_BODY = 20_000
@@ -18,32 +21,6 @@ export function forumRoutes(app: App, web: Web) {
   }
   const visibleSections = async (c: C) => (await q.listSections(sql)).filter((s) => c.var.who.can('section.view', s.id))
 
-  const SectionList = ({ sections, all }: { sections: q.SectionSummary[]; all: q.SectionSummary[] }) => (
-    <ul class="list">
-      {sections.map((s) => {
-        const below = all.filter((x) => x.parentId === s.id)
-        // Counts what is in the sections below too, or a busy section would look empty.
-        const both = [s, ...below]
-        const latest = both.map((x) => x.lastPostAt).filter((d) => d !== null).sort((a, b) => +b - +a)[0]
-        return (
-          <li>
-            <div>
-              <h2><a href={`/s/${s.slug}`}>{s.name}</a></h2>
-              {s.description && <p>{s.description}</p>}
-              {below.length > 0 && <p class="below">{below.map((x) => <a href={`/s/${x.slug}`}>{x.name}</a>)}</p>}
-            </div>
-            <p class="meta">
-              {tn('{n} topic', '{n} topics', both.reduce((n, x) => n + x.topics, 0))}
-              {latest && <><br />{t('Latest')} <Time at={latest} /></>}
-            </p>
-          </li>
-        )
-      })}
-    </ul>
-  )
-  const Crumbs = ({ sections }: { sections: q.Section[] }) => (
-    <p class="crumbs"><a href="/">{t('All sections')}</a>{sections.map((s) => <> / <a href={`/s/${s.slug}`}>{s.name}</a></>)}</p>
-  )
   const parentOf = async (c: C, section: q.Section) => {
     const parent = section.parentId ? await visibleSection(c, { id: section.parentId }) : null
     return parent ? [parent] : []
@@ -52,15 +29,14 @@ export function forumRoutes(app: App, web: Web) {
     <Field name="body" label={label} value={value} rows={8} required maxlength={MAX_BODY} help={t('You can use Markdown: **bold**, `code`, > quote, and lists.')} />
   )
 
-  app.get('/', async (c) => {
+  app.get('/', (c) => web.page(c, null, null, 200, { page: 'home' }))
+
+  // For front pages without the section list, so a layout can't cut people off from the forum.
+  const crumbHome = () => ([...everyBlock(forum.themes.layout('home'))].some((b) => b.type === 'sections') ? '/' : '/sections')
+  app.get('/sections', async (c) => {
     const all = await visibleSections(c)
-    const top = all.filter((s) => !s.parentId || !all.some((x) => x.id === s.parentId))
-    return web.page(c, null, (
-      <>
-        <h1>{forum.settings.all.name}</h1>
-        {top.length ? <SectionList sections={top} all={all} /> : <p>{t('There is nothing here for you to see yet.')}</p>}
-      </>
-    ))
+    const top = all.filter((s) => !all.some((x) => x.id === s.parentId))
+    return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1><SectionList sections={top} all={all} /></>)
   })
 
   app.get('/s/:slug', async (c) => {
@@ -72,7 +48,7 @@ export function forumRoutes(app: App, web: Web) {
     const topics = await q.listTopics(sql, section.id, page)
     return web.page(c, section.name, (
       <>
-        <Crumbs sections={await parentOf(c, section)} />
+        <Crumbs home={crumbHome()} sections={await parentOf(c, section)} />
         <div class="heading">
           <h1>{section.name}</h1>
           {(!c.var.who.user || c.var.who.can('topic.create', section.id)) && <a class="button" href={`/s/${section.slug}/new`}>{t('New topic')}</a>}
@@ -94,7 +70,7 @@ export function forumRoutes(app: App, web: Web) {
         ) : <p>{t('No topics yet.')}</p>}
         <Pager path={`/s/${section.slug}`} page={page} pages={q.pageOf(section.topics)} />
       </>
-    ))
+    ), 200, { page: 'section', section })
   })
 
   // Writing
@@ -112,7 +88,7 @@ export function forumRoutes(app: App, web: Web) {
   const newTopicPage = (c: C, section: q.Section, v: { title?: string; body?: string } = {}, problem?: string) =>
     web.page(c, t('New topic'), (
       <>
-        <Crumbs sections={[section]} />
+        <Crumbs home={crumbHome()} sections={[section]} />
         <h1>{t('New topic')}</h1>
         <Problem text={problem} />
         <form method="post" class="stack">
@@ -154,7 +130,7 @@ export function forumRoutes(app: App, web: Web) {
     ])
     return web.page(c, topic.title, (
       <>
-        <Crumbs sections={[...(await parentOf(c, section)), section]} />
+        <Crumbs home={crumbHome()} sections={[...(await parentOf(c, section)), section]} />
         <h1>{topic.title}</h1>
         {headers[0]!.length > 0 && <div class="notes">{headers[0]}</div>}
         {posts.map((p, i) => (
@@ -180,7 +156,7 @@ export function forumRoutes(app: App, web: Web) {
             </form>
           )}
       </>
-    ), problem ? 400 : 200)
+    ), problem ? 400 : 200, { page: 'topic', topic, section })
   }
 
   const visibleTopic = async (c: C, id: string) => {
@@ -208,5 +184,14 @@ export function forumRoutes(app: App, web: Web) {
     if (problem) return topicPage(c, topic, section, q.pageOf(topic.replyCount + 1), body, problem)
     const post = await forum.createReply({ topicId: topic.id, authorId: user.id, body })
     return post ? c.redirect(q.postPath(topic, post.number), 303) : web.notFound(c)
+  })
+
+  // The admin's own pages
+
+  app.get('/p/:slug', async (c) => {
+    const page = await findPage(sql, { slug: c.req.param('slug') })
+    const draft = page && c.get('draft')?.layouts[`page-${page.id}`]
+    if (!page || !(page.published || c.var.who.isAdmin || c.get('draft'))) return web.notFound(c)
+    return web.page(c, page.title, <h1 class={page.showTitle ? undefined : 'unseen'}>{page.title}</h1>, 200, { page: 'own', layout: draft ?? page.layout })
   })
 }

@@ -9,7 +9,7 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-false}
       SAFE_MODE: ${SAFE_MODE:-false}
     volumes:
-      # Installed extensions, and the key for stored passwords. Back it up with the database.
+      # Images, themes, extensions, and the key for stored passwords. Back it up with the database.
       - data:/data
     ports:
       # Only this machine. Put a reverse proxy with HTTPS in front.

@@ -2,9 +2,9 @@ import type { Child } from 'hono/jsx'
 import { checkPassword } from '../core/crypto.ts'
 import { t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
-import { newestTopics, listSections, topicPath } from '../forum/queries.ts'
+import { findTopics, listSections, topicPath } from '../forum/queries.ts'
 import type { App, C, Web } from '../web/context.tsx'
-import { Field, Notice, Problem, Time } from '../web/parts.tsx'
+import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import * as outside from './outside.ts'
 import {
   createToken, createUser, endSession, findAccount, findMember, findToken, setPassword, takeToken, usernameTaken,
@@ -290,6 +290,10 @@ export function memberRoutes(app: App, web: Web) {
         <Problem text={problem} />
         <Notice text={notice} />
         <p>{t('Signed in as {username}, with {email}.', { username: user.username, email: user.email })}</p>
+        <form method="post" action="/account/online" class="stack">
+          <Check name="showOnline" label={t('Show me in the list of who is online')} checked={user.showOnline} />
+          <button>{t('Save')}</button>
+        </form>
         {outside.outsideReady(forum) && (
           <>
             <h2>{outsideLabel()}</h2>
@@ -315,6 +319,12 @@ export function memberRoutes(app: App, web: Web) {
     ), problem ? 400 : 200)
   }
   app.get('/account', (c) => (c.var.who.user ? accountPage(c) : web.toSignIn(c)))
+  app.post('/account/online', async (c) => {
+    const { user } = c.var.who
+    if (!user) return web.toSignIn(c)
+    await sql`UPDATE users SET show_online = ${(await web.form(c)).has('showOnline')} WHERE id = ${user.id}`
+    return c.redirect('/account', 303)
+  })
   app.post('/account/password', async (c) => {
     const { user } = c.var.who
     if (!user || !passwordsOn()) return web.notFound(c)
@@ -334,7 +344,7 @@ export function memberRoutes(app: App, web: Web) {
     const member = await findMember(sql, { username: c.req.param('username') })
     if (!member) return web.notFound(c)
     const visible = (await listSections(sql)).filter((s) => c.var.who.can('section.view', s.id)).map((s) => s.id)
-    const topics = await newestTopics(sql, { sections: visible, authorId: member.id, limit: 10 })
+    const topics = await findTopics(sql, { sections: visible, authorId: member.id, limit: 10 })
     const added = await sql<{ groupId: string }[]>`SELECT group_id AS "groupId" FROM user_groups WHERE user_id = ${member.id}`
     const groups = forum.permissions.groupsOf(added.map((g) => g.groupId)).filter((g) => g.system !== 'members')
     const [extra] = await forum.ext.slot('profile', [member], web.slotContext(c))
@@ -348,6 +358,6 @@ export function memberRoutes(app: App, web: Web) {
         <h2>{t('Latest topics')}</h2>
         {topics.length ? <ul>{topics.map((x) => <li><a href={topicPath(x)}>{x.title}</a></li>)}</ul> : <p>{t('None yet.')}</p>}
       </>
-    ))
+    ), 200, { page: 'profile' })
   })
 }

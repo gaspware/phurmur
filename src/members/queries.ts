@@ -8,7 +8,7 @@ export const validUsername = (name: string) => /^[\p{L}\p{N}_-]{2,30}$/u.test(na
 export const validEmail = (email: string) => email.length <= 254 && /^[^\s@<>"]+@[^\s@<>"]+$/.test(email)
 export const validPassword = (password: string) => password.length >= 12 && password.length <= 200
 
-export type SessionUser = Member & { email: string; hasPassword: boolean; groups: string[] }
+export type SessionUser = Member & { email: string; hasPassword: boolean; showOnline: boolean; groups: string[]; seenAt: Date }
 export type Account = Member & { email: string; confirmed: boolean; passwordHash: string | null }
 
 export async function findMember(db: Db, by: { id: string } | { username: string }): Promise<Member | null> {
@@ -68,9 +68,13 @@ export async function createSession(db: Db, userId: string): Promise<string> {
 export async function findSession(db: Db, token: string): Promise<SessionUser | null> {
   const [user] = await db<SessionUser[]>`
     SELECT u.id, u.username, u.email, u.created_at AS "createdAt", u.password_hash IS NOT NULL AS "hasPassword",
+      u.show_online AS "showOnline", s.last_seen_at AS "seenAt",
       ARRAY(SELECT group_id FROM user_groups WHERE user_id = u.id) AS groups
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now()`
+  if (user && user.seenAt.getTime() < Date.now() - 5 * 60_000) {
+    await db`UPDATE sessions SET last_seen_at = now() WHERE token_hash = ${hashToken(token)}`
+  }
   return user ?? null
 }
 
@@ -110,3 +114,21 @@ export async function cleanUp(sql: Sql) {
 }
 
 export const hasUsers = async (db: Db) => (await db`SELECT 1 FROM users LIMIT 1`).length > 0
+
+// For blocks
+
+export const memberCounts = async (db: Db) =>
+  (await db<{ n: number }[]>`SELECT count(*)::int AS n FROM users WHERE email_confirmed_at IS NOT NULL`)[0]!.n
+
+export const newMembers = (db: Db, limit: number) => db<Member[]>`
+  SELECT id, username, created_at AS "createdAt" FROM users WHERE email_confirmed_at IS NOT NULL ORDER BY id DESC LIMIT ${limit}`
+
+/** Members seen in the last 15 minutes. Those who hide it aren't counted either. */
+export async function onlineMembers(db: Db, limit: number): Promise<{ shown: string[]; total: number }> {
+  const rows = await db<{ username: string; total: number }[]>`
+    SELECT u.username, count(*) OVER ()::int AS total FROM users u
+    WHERE u.show_online AND EXISTS (
+      SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now() AND s.last_seen_at > now() - interval '15 minutes')
+    ORDER BY lower(u.username) LIMIT ${limit}`
+  return { shown: rows.map((r) => r.username), total: rows[0]?.total ?? 0 }
+}

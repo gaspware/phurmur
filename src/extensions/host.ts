@@ -1,14 +1,16 @@
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { html } from 'hono/html'
+import { html, raw } from 'hono/html'
+import { checkBlock, type BlockInfo } from '../blocks/types.ts'
 import type { Forum } from '../core/forum.ts'
+import { renderMarkdown } from '../core/markdown.ts'
 import { corePermissions, type PermissionDef } from '../core/permissions.ts'
 import { connect, type Sql } from '../db/client.ts'
 import { migrate } from '../db/migrate.ts'
 import * as q from '../forum/queries.ts'
 import { findMember } from '../members/queries.ts'
-import type { Events, ExtensionApi, Html, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
+import type { BlockContext, Events, ExtensionApi, Html, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
 import { parseManifest, type Capability, type Manifest } from './manifest.ts'
 import { unpack } from './package.ts'
 
@@ -18,6 +20,8 @@ type Row = {
 }
 type SlotDef = { prepare?: (items: any[], ctx: SlotContext) => unknown; render: (item: any, ctx: SlotContext, prepared: any) => Html | Promise<Html> }
 type Route = { method: string; parts: string[]; handle: (request: RouteRequest) => RouteResult | Promise<RouteResult> }
+type BlockDef = BlockInfo & { render: (data: Record<string, any>, context: BlockContext) => Html | Promise<Html> }
+type RunningBlock = { extension: string; def: BlockDef; render: (data: Record<string, any>, context: BlockContext) => Promise<unknown> }
 
 type Loaded = {
   manifest: Manifest
@@ -25,6 +29,7 @@ type Loaded = {
   assets: string
   events: { event: string; run: (data: any) => unknown }[]
   slots: { slot: string; def: SlotDef }[]
+  blocks: BlockDef[]
   postHtml: ((html: string, post: q.Post) => string | Promise<string>)[]
   checks: ((post: any) => string | void | Promise<string | void>)[]
   permissions: PermissionDef[]
@@ -216,7 +221,7 @@ export class ExtensionHost {
     }
     const x: Loaded = {
       manifest, dir, assets: `/x-assets/${row.id}/${row.folder?.split('/')[1] ?? manifest.version}/`, sql: partial.sql,
-      events: [], slots: [], postHtml: [], checks: [], permissions: [], routes: [], jobs: new Map(), schedules: [], stop: [],
+      events: [], slots: [], blocks: [], postHtml: [], checks: [], permissions: [], routes: [], jobs: new Map(), schedules: [], stop: [],
     }
     partial.x = x
     const module = (await import(pathToFileURL(join(dir, manifest.entry)).href)) as { default?: Setup }
@@ -250,6 +255,12 @@ export class ExtensionHost {
       onStop: (run) => void x.stop.push(run),
       on: (event, run) => void x.events.push({ event, run }),
       slot: (slot, def) => void x.slots.push({ slot, def: def as SlotDef }),
+      block: (def) => {
+        checkBlock(def)
+        if (forum.blocks.core(`${id}-${def.slug}`) || x.blocks.some((b) => b.slug === def.slug)) throw new Error(`Block "${def.slug}" is taken`)
+        x.blocks.push(def)
+      },
+      markdown: (text) => raw(renderMarkdown(String(text))),
       postHtml: (change) => void x.postHtml.push(change),
       checkPost: (check) => void x.checks.push(check),
       permission: (def) => {
@@ -265,7 +276,7 @@ export class ExtensionHost {
       url: (path) => `/x/${id}/${splitPath(path).join('/')}`,
       topics: {
         get: (topicId) => q.findTopic(forum.sql, topicId),
-        newest: ({ sectionId, memberId, limit = 20 } = {}) => q.newestTopics(forum.sql, {
+        newest: ({ sectionId, memberId, limit = 20 } = {}) => q.findTopics(forum.sql, {
           sections: sectionId ? [sectionId] : undefined, authorId: memberId, limit: Math.min(limit, 100),
         }),
         url: (topic, number) => (number ? q.postPath(topic, number) : q.topicPath(topic)),
@@ -357,6 +368,17 @@ export class ExtensionHost {
       },
     }))))
     return out
+  }
+
+  /** The blocks extensions add, by the name layouts use. */
+  get blocks() {
+    return new Map<string, RunningBlock>(this.#loaded.flatMap((x) => x.blocks.map((def) => [`${x.manifest.id}-${def.slug}`, {
+      extension: x.manifest.id, def,
+      render: async (data: Record<string, any>, context: BlockContext) => {
+        const piece = await def.render(data, context)
+        return piece == null || piece === false || piece === '' ? null : await html`${piece}`
+      },
+    }] as const)))
   }
 
   async postHtml(html: string, post: q.Post): Promise<string> {

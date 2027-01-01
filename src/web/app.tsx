@@ -1,14 +1,14 @@
 import { readFile as readFileAsync } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { csrf } from 'hono/csrf'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
+import { designRoutes } from '../admin/design.tsx'
 import { adminRoutes } from '../admin/routes.tsx'
 import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
-import { textOn } from '../core/settings.ts'
 import { extensionRoutes } from '../extensions/routes.tsx'
 import { forumRoutes } from '../forum/routes.tsx'
 import { findSession, hasUsers } from '../members/queries.ts'
@@ -19,43 +19,50 @@ import { readFile } from './version.ts'
 
 const assetTypes: Record<string, string> = {
   '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.gif': 'image/gif', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2',
 }
 
 export function createApp(forum: Forum, setupCode: string) {
   const app = new Hono<Env>()
   const web = createWeb(forum)
-  const css = readFile('public/style.css')
 
   app.get('/healthz', async (c) => {
     await forum.sql`SELECT 1`
     return c.text('ok')
   })
 
+  // Around the next one, which sets the headers of every answer.
+  app.use(async (c, next) => {
+    await next()
+    // An SVG opened by itself is a page, so it gets no rights at all.
+    if (c.res.headers.get('content-type')?.startsWith('image/')) c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+  })
   app.use(secureHeaders({
     contentSecurityPolicy: {
       defaultSrc: ["'none'"], styleSrc: ["'self'"], scriptSrc: ["'self'"], connectSrc: ["'self'"], imgSrc: ["'self'"],
-      fontSrc: ["'self'"], formAction: ["'self'"], baseUri: ["'none'"], frameAncestors: ["'none'"],
+      fontSrc: ["'self'"], formAction: ["'self'"], baseUri: ["'none'"], // The layout editor shows the forum in a frame.
+      frameSrc: ["'self'"], frameAncestors: ["'self'"],
     },
     // The default also covers subdomains, which may belong to other services.
     strictTransportSecurity: 'max-age=15552000',
     referrerPolicy: 'same-origin',
   }))
 
-  app.get('/style.css', (c) => c.body(css, 200, { 'Content-Type': assetTypes['.css']!, 'Cache-Control': 'public, max-age=86400' }))
-  app.get('/brand.css', (c) => {
-    const { accent } = forum.settings.all
-    return c.body(`:root{--accent:${accent};--on-accent:${textOn(accent)}}\n`, 200, {
-      'Content-Type': assetTypes['.css']!, 'Cache-Control': 'public, max-age=300',
-    })
-  })
-  app.get('/x-assets/*', async (c) => {
-    const file = forum.ext.assetFile(c.req.path)
-    const type = file && assetTypes[extname(file)]
-    const data = type ? await readFileAsync(file).catch(() => null) : null
+  const forever = 'public, max-age=31536000, immutable'
+  const send = (c: Context, path: string, data: Uint8Array | null, cache: string) => {
+    const type = assetTypes[extname(path)]
     if (!type || !data) return c.text('Not found', 404)
-    return c.body(data, 200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400' })
-  })
+    return c.body(data as Uint8Array<ArrayBuffer>, 200, { 'Content-Type': type, 'Cache-Control': cache })
+  }
+  const file = (path: string | null) => (path ? readFileAsync(path).catch(() => null) : null)
+  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js']) {
+    const data = new TextEncoder().encode(readFile(`public/${name}`))
+    app.get(`/${name}`, (c) => send(c, name, data, 'public, max-age=86400'))
+  }
+  app.get('/theme.css', (c) => send(c, 'theme.css', new TextEncoder().encode(forum.themes.sheet()), 'public, max-age=300'))
+  app.get('/theme-files/*', async (c) => send(c, c.req.path, await file(forum.themes.file(c.req.path)), forever))
+  app.get('/images/:file', async (c) => send(c, c.req.path, await forum.images.read(c.req.param('file')), forever))
+  app.get('/x-assets/*', async (c) => send(c, c.req.path, await file(forum.ext.assetFile(c.req.path)), 'public, max-age=86400'))
 
   app.use(csrf({ origin: forum.config.origin }))
   const limit = (maxSize: number) => bodyLimit({
@@ -67,8 +74,9 @@ export function createApp(forum: Forum, setupCode: string) {
   })
   const small = limit(256 * 1024)
   const large = limit(20 * 1024 * 1024)
-  // Only the page that takes extension files may be sent more.
-  app.use((c, next) => (c.req.path === '/admin/extensions/install' ? large : small)(c, next))
+  // Only the pages that take files may be sent more.
+  const takesFiles = ['/admin/extensions/install', '/admin/themes/install', '/admin/images']
+  app.use((c, next) => (takesFiles.includes(c.req.path) ? large : small)(c, next))
 
   // Set once and never unset, so the check stops costing a query.
   let ready = false
@@ -83,6 +91,16 @@ export function createApp(forum: Forum, setupCode: string) {
       isAdmin: groups.some((g) => g.system === 'admins'),
       can: (permission, section) => permissions.can(groups, permission, section),
     })
+    // The layout editor shows pages with unsaved changes, also as a visitor sees them.
+    const preview = c.req.query('preview')
+    if (preview && user && c.var.who.isAdmin) {
+      c.set('draft', forum.themes.drafts.get(user.id) ?? { layouts: {} })
+      if (preview === 'guest') {
+        const guests = permissions.groupsOf(null)
+        c.set('asGuest', true)
+        c.set('who', { user: null, isAdmin: false, can: (permission, section) => permissions.can(guests, permission, section) })
+      }
+    }
     ready ||= await hasUsers(forum.sql)
     if (!ready && c.req.path !== '/setup') return c.redirect('/setup')
     await next()
@@ -93,6 +111,7 @@ export function createApp(forum: Forum, setupCode: string) {
   forumRoutes(app, web)
   extensionRoutes(app, web)
   adminRoutes(app, web)
+  designRoutes(app, web)
 
   app.notFound((c) => web.notFound(c) as Promise<Response>)
   app.onError((err, c) => {

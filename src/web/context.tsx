@@ -3,19 +3,26 @@ import type { Context, Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import { html } from 'hono/html'
 import type { Child } from 'hono/jsx'
+import type { View } from '../blocks/render.tsx'
 import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
 import { createLimiter } from '../core/limit.ts'
 import type { SlotContext, Topic } from '../extensions/api.ts'
 import { createSession, endSession, SESSION_DAYS, type SessionUser } from '../members/queries.ts'
-import { Layout } from './layout.tsx'
+import type { Draft } from '../themes/store.ts'
+import { pageParts } from './layout.tsx'
 
 export type Who = {
   user: SessionUser | null
   isAdmin: boolean
   can: (permission: string, sectionId?: string | null) => boolean
 }
-export type Env = { Variables: { who: Who } }
+export type Env = { Variables: {
+  who: Who
+  /** Set while the layout editor shows this page with unsaved changes. */
+  draft?: Draft
+  asGuest?: boolean
+} }
 export type C = Context<Env>
 export type App = Hono<Env>
 type Status = 200 | 400 | 401 | 403 | 404 | 413 | 429 | 500
@@ -58,10 +65,9 @@ export function createWeb(forum: Forum) {
       return forwarded || getConnInfo(c).remote.address || 'unknown'
     },
 
-    page: (c: C, title: string | null, content: Child, status: Status = 200) =>
-      c.html(html`<!doctype html>${(
-        <Layout forum={forum} who={c.var.who} path={c.req.method === 'GET' ? c.req.path : '/'} title={title}>{content}</Layout>
-      )}`, status),
+    /** A whole page. The view says which layout surrounds the content; without one there is only the header and footer. */
+    page: async (c: C, title: string | null, content: Child, status: Status = 200, view: View = { page: null }) =>
+      c.html(html`<!doctype html>${await pageParts(web, c, title, content, view)}`, status),
     message: (c: C, status: Status, title: string, text: string) =>
       web.page(c, title, <><h1>{title}</h1><p>{text}</p><p><a href="/">{t('Go to the front page')}</a></p></>, status),
     notFound: (c: C) => web.message(c, 404, t('Page not found'), t('It may have been moved or removed.')),
