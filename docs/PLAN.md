@@ -22,7 +22,8 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 16. **0.16 Ready to be fixed** (done): a second security review of everything since 0.8, and a test that holds on to what extensions and themes are built on.
 17. **0.17 Drag and drop in the admin pages** (done): sections, also into and out of each other, blocks in the layout, and the links in the header and footer. With a mouse or a finger, and with the buttons as before.
 18. **0.18 The most wanted** (done): following sections, tags and members, more protection against spam accounts, changing the email address and username, moving posts to another topic or a new one, and doing something with many topics or posts at once. Extensions can make sections of their own with members in them, which `phurmur-phlocks` needs.
-19. **1.0.0**: the extension API and theme format are fixed.
+19. **0.19 Another front page** (done): the admin chooses what people see first, which can be the forum, a page of their own, or one that an extension designs. `phurmur-articles` offers a magazine, a blog and cards.
+20. **1.0.0**: the extension API and theme format are fixed.
 
 As extensions in their own repositories, and not needed for 1.0.0: live chat, wiki posts, AI summaries and translation, calendar, media gallery. Clubs are being made as `phurmur-phlocks`.
 
@@ -87,6 +88,7 @@ Later: paid extensions, import from other forum software.
 - **The admin pages don't use the theme**, so a broken design can always be undone.
 - **Hidden is not deleted.** Moderators hide. Only admins delete for good, and the log keeps what happened. The private messages of a spammer are the exception: they can't be hidden, so they are deleted.
 - **Following a section, tag or member tells about new topics only.** Every reply in a busy section would be too much. Someone who follows several of them hears about a topic once.
+- **The front page falls back to the forum's own** when an extension is off, fails or has nothing to show, so `/` always works.
 - **Who is in an extension's section is a group**, so every check, list and notification that knows groups knows it too. General rules don't count there, or a group that may see every section would see private ones.
 - **An old username stays with its member**, so links and mentions keep working and nobody can pretend to be them.
 - **A new email address counts when the link sent to it is opened**, and the old address is told.

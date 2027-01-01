@@ -9,6 +9,7 @@ import { excerpt } from '../core/markdown.ts'
 import { listSaved } from './saved.ts'
 import { findTag, listTags, tagPath, tagsOf, tagSlug } from './tags.ts'
 import { listStyles, topicList } from './parts.tsx'
+import { forumPath } from './front.tsx'
 import { listPages } from './pages.ts'
 import * as q from './queries.ts'
 import { firstUnread, listUnread, markAllRead } from './reading.ts'
@@ -213,7 +214,7 @@ ${['places', ...parts].map((x) => html`<sitemap><loc>${forum.config.origin}/site
     const open = openSections()
     const part = c.req.param('part').replace('.xml', '')
     const urls: { path: string; at?: Date | null }[] = part === 'places' ? [
-      { path: '/' }, ...(await q.listSections(sql)).filter((s) => open.includes(s.id)).map((s) => ({ path: `/s/${s.slug}`, at: s.lastPostAt })),
+      { path: '/' }, ...(forumPath(forum) === '/' ? [] : [{ path: forumPath(forum) }]), ...(await q.listSections(sql)).filter((s) => open.includes(s.id)).map((s) => ({ path: `/s/${s.slug}`, at: s.lastPostAt })),
       ...(await listPages(sql)).filter((p) => p.published).map((p) => ({ path: `/p/${p.slug}` })), ...(await listTags(sql, open)).map((x) => ({ path: tagPath(x) })),
     ] : (await q.mapTopics(sql, open, Number(part))).map((x) => ({ path: q.topicPath(x), at: x.lastPostAt }))
     if (!urls.length) return web.notFound(c)

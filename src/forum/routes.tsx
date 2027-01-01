@@ -8,6 +8,7 @@ import { Author, Avatar, Pager, Time } from '../web/parts.tsx'
 import { excerpt, firstImage } from '../core/markdown.ts'
 import { titlesOf } from '../members/levels.ts'
 import { listIgnored } from '../members/ignores.ts'
+import { forumPath, frontRoutes } from './front.tsx'
 import { findPage } from './pages.ts'
 import { type Found, mayReply, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
 import { Pick, PickPosts, PickTopics, postTools, StateTag, TopicTools } from '../moderation/parts.tsx'
@@ -42,13 +43,13 @@ export function forumRoutes(app: App, web: Web) {
     const parent = section.parentId ? await visibleSection(forum, c, { id: section.parentId }) : null
     return parent ? [parent] : []
   }
-  app.get('/', (c) => web.page(c, null, null, 200, { page: 'home', feed: '/feed.xml', meta: { path: '/' } }))
+  frontRoutes(app, web)
 
   const writing = createWriting(web)
   const { mayNot, check, handle, startText, WriteForm } = writing
 
   // For front pages without the section list, so a layout can't cut people off from the forum.
-  const crumbHome = () => ([...everyBlock(forum.themes.layout('home'))].some((b) => b.type === 'sections') ? '/' : '/sections')
+  const crumbHome = () => ([...everyBlock(forum.themes.layout('home'))].some((b) => b.type === 'sections') ? forumPath(forum) : '/sections')
   const crumbStart = (section: q.Section) => (section.extension && forum.ext.spaceHome(section.extension)) || { home: crumbHome() }
   writingRoutes(app, web, writing, crumbStart)
 
@@ -271,6 +272,6 @@ export function forumRoutes(app: App, web: Web) {
     const page = await findPage(sql, { slug: c.req.param('slug') })
     const draft = page && c.get('draft')?.layouts[`page-${page.id}`]
     if (!page || !(page.published || c.var.who.isAdmin || c.get('draft'))) return web.notFound(c)
-    return web.page(c, page.title, <h1 class={page.showTitle ? undefined : 'unseen'}>{page.title}</h1>, 200, { page: 'own', layout: draft ?? page.layout, meta: { path: `/p/${page.slug}` } })
+    return web.page(c, page.title, <h1 class={page.showTitle ? undefined : 'unseen'}>{page.title}</h1>, 200, { page: 'own', layout: draft ?? page.layout, meta: { path: forum.settings.all.frontPage === `page:${page.id}` && page.published ? '/' : `/p/${page.slug}` } })
   })
 }

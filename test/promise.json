@@ -100,7 +100,8 @@
     "spaces.people": 1,
     "spaces.rolesOf": 1,
     "spaces.setRole": 1,
-    "capability spaces": 1
+    "capability spaces": 1,
+    "frontPage": 1
   },
   "themes": {
     "area site.top": 1,

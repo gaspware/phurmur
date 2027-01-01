@@ -104,7 +104,7 @@ export async function listTopics(db: Db, sectionId: string, page: number, reader
 }
 
 export type TopicSearch = {
-  ids?: string[]; sections?: string[]; authorId?: string; limit: number
+  ids?: string[]; sections?: string[]; authorId?: string; pinned?: boolean; limit: number
   /** new: newest first. active: latest reply first. popular: most replies first. */
   order?: 'new' | 'active' | 'popular'
   /** Only topics with a post in the last days. */
@@ -116,7 +116,7 @@ export type TopicSearch = {
   readerId?: string
 }
 /** Shown topics across sections, newest first unless told otherwise. */
-export const findTopics = (db: Db, { ids, sections, authorId, limit, order = 'new', days, unanswered, tag, offset = 0, readerId }: TopicSearch) => db<Topic[]>`
+export const findTopics = (db: Db, { ids, sections, authorId, limit, order = 'new', days, unanswered, pinned, tag, offset = 0, readerId }: TopicSearch) => db<Topic[]>`
   SELECT ${topicColumns(db)} FROM topics t LEFT JOIN users u ON u.id = t.author_id
   WHERE t.state = 'shown'
     ${ids ? db`AND t.id = ANY (${ids}::bigint[])` : db``}
@@ -124,6 +124,7 @@ export const findTopics = (db: Db, { ids, sections, authorId, limit, order = 'ne
     ${authorId ? db`AND t.author_id = ${authorId}` : db``}
     ${days ? db`AND t.last_post_at > now() - ${days} * interval '1 day'` : db``}
     ${unanswered ? db`AND t.reply_count = 0` : db``}
+    ${pinned === undefined ? db`` : db`AND t.pinned = ${pinned}`}
     ${tag ? db`AND t.id IN (SELECT topic_id FROM topic_tags WHERE tag_id = ${tag})` : db``}
     AND ${notIgnored(db, 't', readerId)}
   ORDER BY ${{ new: db`t.id DESC`, active: db`t.last_post_at DESC, t.id DESC`, popular: db`t.reply_count DESC, t.id DESC` }[order]}
