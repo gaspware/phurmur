@@ -83,12 +83,21 @@ Only the layout editor and the previews need JavaScript. Where it is on, it also
 - Follow topics and get notifications in the forum and, once email is set up, by email. Each message has a link that stops them.
 - Give a topic up to five tags, and find others by theirs under `/tags`. Save posts to find them again under **Saved posts**.
 - Ignore a member on their profile to see less of what they write. They aren't told.
+- Write privately to one or more members under **Messages**. Only the people in a conversation can read it. A member can choose that only moderators may start one with them.
 - **Unread** lists topics with something new. **Search** finds words, phrases and members.
 - Feeds are at `/feed.xml` and `/s/<section>/feed.xml`, with what visitors can see.
 
 Who may add images, files and new tags is set under **Admin → Groups**. Which files, how large, and whether links show a preview is under **Admin → Posts**. Rename, merge and remove tags under **Admin → Tags**.
 
 Search engines find a sitemap at `/sitemap.xml`, through `/robots.txt`. It holds only what visitors can see.
+
+Under **Account → Two-step sign-in** members add an app with codes or a passkey, get recovery codes, and sign out other devices. **Admin → Signing in** can require it of moderators and admins. Passkeys need HTTPS and belong to the domain in `BASE_URL`.
+
+Someone who lost their phone and the codes asks an admin, who can turn it off under **Admin → Members**. An admin who is locked out does it on the server:
+
+```sh
+docker compose exec phurmur node dist/two-step-off.js <username>
+```
 
 Under **Account → Your data** members download everything the forum has about them, or delete their account. Their posts stay without a name unless they choose to delete those too. Admins can do the same for a member under **Admin → Members**. Backups keep deleted data until they are replaced or removed.
 
@@ -97,6 +106,7 @@ Under **Account → Your data** members download everything the forum has about 
 - The first post of each new member waits for a moderator. Change this, and the other spam limits, under **Admin → Moderation**.
 - **Moderation** at the top of the page shows moderators what is waiting, what was reported, and the log.
 - Topics: pin, lock, move, merge and hide. Posts: hide, and show again. Only admins can delete for good.
+- Private messages: moderators see one only when someone in the conversation reports it.
 - Members: warn, or suspend for a time or until someone ends it. They can still read, and they see the reason.
 
 Members of the Moderators group moderate every section. To let someone moderate one section, give their group "Moderate topics and replies" under that section's permissions.

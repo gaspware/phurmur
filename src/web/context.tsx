@@ -8,7 +8,8 @@ import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
 import { createLimiter, oneNetwork } from '../core/limit.ts'
 import type { SlotContext, Topic } from '../extensions/api.ts'
-import { createSession, endSession, SESSION_DAYS, type SessionUser } from '../members/queries.ts'
+import { needsSecond } from '../members/two-step.ts'
+import { createSession, createToken, endSession, SESSION_DAYS, type SessionUser } from '../members/queries.ts'
 import type { Draft } from '../themes/store.ts'
 import { pageParts } from './layout.tsx'
 
@@ -47,6 +48,8 @@ export function createWeb(forum: Forum) {
       upload: createLimiter(30, 60 * 60_000),
       search: createLimiter(30, 60_000),
       suggest: createLimiter(200, 60_000),
+      passkey: createLimiter(40, 15 * 60_000),
+      conversation: createLimiter(20, 60 * 60_000),
       data: createLimiter(5, 60 * 60_000),
     },
 
@@ -67,6 +70,16 @@ export function createWeb(forum: Forum) {
       const old = web.cookie.get(c, 'session')
       if (old) await endSession(forum.sql, old)
       web.cookie.set(c, 'session', await createSession(forum.sql, userId), SESSION_DAYS * 86_400)
+    },
+
+    /** After the first step of signing in: to the second one for those who have it, or straight in. */
+    async enter(c: C, userId: string, next: string) {
+      if (!(await needsSecond(forum.sql, userId))) {
+        await web.startSession(c, userId)
+        return c.redirect(next, 303)
+      }
+      web.cookie.set(c, 'second', await createToken(forum.sql, 'second', 10, userId, { next }), 600)
+      return c.redirect('/sign-in/second', 303)
     },
 
     /** Who attempts are counted for. */

@@ -10,7 +10,8 @@ async function collect(forum: Forum, member: Member) {
   const { sql, config } = forum
   const { id } = member
   const [profile] = await sql`SELECT username, email, email_confirmed_at, created_at, all_read_at, show_online, email_about, auto_follow,
-    suspended_until, suspended_reason, avatar, password_hash IS NOT NULL AS has_password FROM users WHERE id = ${id}`
+    suspended_until, suspended_reason, avatar, password_hash IS NOT NULL AS has_password,
+    messages_from, totp_secret IS NOT NULL AS codes_from_app FROM users WHERE id = ${id}`
   const posts = await sql<{ topicId: string; title: string; number: number }[]>`
     SELECT t.id AS "topicId", t.title, s.name AS section, p.number, p.created_at, p.edited_at, p.body,
       CASE WHEN p.number = 1 THEN ARRAY(SELECT g.name FROM topic_tags x JOIN tags g ON g.id = x.tag_id WHERE x.topic_id = t.id ORDER BY x.position) END AS tags,
@@ -30,6 +31,11 @@ async function collect(forum: Forum, member: Member) {
     saved_posts: await sql`SELECT v.post_id AS post, v.created_at FROM saved_posts v JOIN posts p ON p.id = v.post_id JOIN topics t ON t.id = p.topic_id
       WHERE v.user_id = ${id} AND p.state = 'shown' AND t.state = 'shown' ORDER BY v.created_at`,
     ignored_members: await sql`SELECT u.username, i.created_at FROM ignores i JOIN users u ON u.id = i.ignored_id WHERE i.user_id = ${id} ORDER BY i.created_at`,
+    private_messages: await sql`SELECT m.conversation_id AS conversation, c.title, m.created_at, m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE m.author_id = ${id} ORDER BY m.id`,
+    conversations: await sql`SELECT conversation_id AS conversation, read_number AS read FROM conversation_members WHERE user_id = ${id} ORDER BY conversation_id`,
+    message_reports: await sql`SELECT message_id AS message, reason, created_at, handled_at FROM message_reports WHERE reporter_id = ${id} ORDER BY id`,
+    passkeys: await sql`SELECT name, created_at, used_at FROM passkeys WHERE user_id = ${id} ORDER BY created_at`,
     read_topics: await sql`SELECT topic_id AS topic, read_at FROM topic_reads WHERE user_id = ${id} ORDER BY topic_id`,
     notifications: await sql`SELECT kind, topic_id AS topic, text, created_at, seen_at FROM notifications WHERE user_id = ${id} ORDER BY id`,
     warnings: await sql`SELECT reason, created_at, seen_at FROM warnings WHERE user_id = ${id} ORDER BY id`,
@@ -96,12 +102,13 @@ export async function deleteMember(forum: Forum, member: Member, { posts, actorI
       await tx`DELETE FROM topics WHERE id = ANY (${ids}::bigint[])`
       const gone = await tx<{ topicId: string }[]>`DELETE FROM posts WHERE author_id = ${id} AND number > 1 RETURNING topic_id AS "topicId"`
       await recount(tx, [...new Set(gone.map((x) => x.topicId))])
+      await tx`DELETE FROM messages WHERE author_id = ${id}`
       await tx`UPDATE posts SET body = ${`*${t('Deleted by its author.')}*`}, edited_at = now() WHERE author_id = ${id}`
     }
     await tx`DELETE FROM post_edits e USING posts p WHERE p.id = e.post_id AND p.author_id = ${id}`
     await tx`DELETE FROM post_uploads u USING posts p WHERE p.id = u.post_id AND p.author_id = ${id} AND strpos(p.body, u.file) = 0`
     await tx`DELETE FROM jobs WHERE name = 'mail' AND lower(data->>'to') = lower(${user.email})`
-    await tx`UPDATE moderation_log SET subject = ${t('a deleted member')}, detail = '' WHERE user_id = ${id} AND action IN ('warn', 'suspend', 'unsuspend')`
+    await tx`UPDATE moderation_log SET subject = ${t('a deleted member')}, detail = '' WHERE user_id = ${id} AND action IN ('warn', 'suspend', 'unsuspend', 'dismiss-message', 'two-step-off')`
     await tx`DELETE FROM users WHERE id = ${id}`
     if (actorId) await log(tx, { actorId, action: 'remove', subject: t('a member'), detail: posts ? t('with everything they wrote') : '' })
     return true

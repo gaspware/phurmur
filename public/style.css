@@ -331,6 +331,16 @@ h1 + .topic-tags { margin: -.3rem 0 .9rem; font-size: .9rem; }
 .tools [aria-pressed=true] { color: var(--ph-link); }
 .tools [aria-pressed=true] .svg path { fill: currentColor; }
 
+/* Messages and signing in */
+.people .by { gap: .35rem; margin-right: .3rem; }
+.people .avatar { width: 1.6rem; height: 1.6rem; font-size: .8rem; }
+.post.own { background: color-mix(in srgb, var(--ph-accent) 5%, var(--ph-panel)); }
+.qr { display: block; width: 14rem; max-width: 100%; background: #fff; border-radius: var(--small-radius); }
+.qr path { fill: #000; }
+.codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .5rem; max-width: 32rem; padding: 1rem; list-style: none; background: var(--ph-panel); border: 1px solid var(--ph-line); border-radius: var(--ph-radius); }
+.codes code { font: 1.05rem ui-monospace, monospace; }
+.problem p:first-child { margin-top: 0; }
+
 /* The visual editor. What is written in it looks as it will in the topic. */
 .editor-box { position: relative; background: var(--ph-panel); border: 1px solid var(--ph-quiet); border-radius: var(--small-radius); }
 .editor-box:focus-within { border-color: var(--ph-link); box-shadow: 0 0 0 1px var(--ph-link); }

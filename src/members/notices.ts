@@ -4,6 +4,7 @@ import { mailReady } from '../core/mail.ts'
 import { addressed } from '../core/markdown.ts'
 import { withoutSpoilers } from '../core/spoiler.ts'
 import type { Db } from '../db/client.ts'
+import { findConversation, toMail } from '../messages/queries.ts'
 import { ignoredBy } from './ignores.ts'
 import { postPath, type Post, type Topic } from '../forum/queries.ts'
 
@@ -91,6 +92,30 @@ export class Notices {
     // One message per topic until the member has been there again.
     const ids = added.map((r) => r.id).filter(Boolean)
     if (ids.length && mailReady(settings.all)) await jobs.add(sql, 'notices', { ids }, new Date(Date.now() + MAIL_AFTER))
+  }
+
+  /** Someone wrote in a conversation. The forum shows it by itself, so this is only about email. */
+  async messaged(conversationId: string, authorId: string, number: number) {
+    const { sql, jobs, settings } = this.forum
+    if (!mailReady(settings.all)) return
+    for (const { userId } of await toMail(sql, conversationId, authorId)) await jobs.add(sql, 'message-mail', { conversationId, userId, authorId, number }, new Date(Date.now() + MAIL_AFTER))
+  }
+  /** The "message-mail" job. The email doesn't say what was written, because that is private. */
+  async mailMessage({ conversationId, userId, authorId, number }: { conversationId: string; userId: string; authorId: string; number: number }) {
+    const { sql, settings, config, vault } = this.forum
+    const conversation = await findConversation(sql, conversationId, userId)
+    if (!conversation || conversation.readNumber >= number) return
+    const [to] = await sql<{ email: string; author: string | null }[]>`
+      SELECT email, (SELECT username FROM users WHERE id = ${authorId}) AS author FROM users WHERE id = ${userId} AND email_about <> 'none'`
+    if (!to) return
+    const { name } = settings.all
+    const text = t('{name} sent you a private message', { name: to.author ?? t('Someone') })
+    const stop = `${config.origin}/unsubscribe/${unsubscribeToken(vault, { user: userId, topic: null })}`
+    await this.forum.mail({
+      to: to.email, subject: `[${name}] ${text}`,
+      text: [`${text}.`, t('Read it on {name}: {url}', { name, url: `${config.origin}/messages/${conversationId}` }), '—', t('Stop these messages: {url}', { url: stop })].join('\n\n'),
+      unsubscribe: stop,
+    })
   }
 
   /** The "notices" job. Each message becomes a job of its own, so one bad address doesn't send the others twice. */

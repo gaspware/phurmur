@@ -166,37 +166,36 @@ for (const form of document.querySelectorAll('form.write')) {
     })
   }
 
-  // Tags that exist, to choose from. The field itself works without them.
+  // Tags and members that exist, to choose from. The fields themselves work without them.
 
-  const tags = form.elements.tags
-  if (tags) {
-    const box = form.querySelector('[data-tags]')
-    const list = () => tags.value.split(',').map((x) => x.trim()).filter(Boolean)
+  for (const box of form.querySelectorAll('[data-choices]')) {
+    const field = form.elements[box.dataset.choices]
+    const people = box.dataset.choices === 'to'
+    const parts = () => field.value.split(',').map((x) => x.trim())
     let timer
     const show = async () => {
       // The one being written is after the last comma.
-      const word = tags.value.split(',').at(-1).trim()
+      const word = parts().at(-1)
       try {
-        const res = await fetch(`/tags/suggest?q=${encodeURIComponent(word)}`)
-        const names = res.ok ? await res.json() : []
-        if (word !== tags.value.split(',').at(-1).trim()) return
-        const had = list().map((x) => x.toLowerCase())
-        box.replaceChildren(...names.filter((x) => !had.includes(x.toLowerCase()) || x.toLowerCase() === word.toLowerCase() && x !== word).map((name) => {
+        const res = people && !word ? null : await fetch(`/${people ? 'members' : 'tags'}/suggest?q=${encodeURIComponent(word)}`)
+        const names = res?.ok ? (await res.json()).map((x) => x.name ?? x) : []
+        if (word !== parts().at(-1)) return
+        const had = parts().slice(0, -1).map((x) => x.toLowerCase())
+        box.replaceChildren(...names.filter((x) => !had.includes(x.toLowerCase()) && x !== word).map((name) => {
           const button = document.createElement('button')
           button.type = 'button'
           button.textContent = name
           button.addEventListener('click', () => {
-            const all = tags.value.split(',').slice(0, -1).map((x) => x.trim()).filter(Boolean)
-            tags.value = `${[...all, name].join(', ')}, `
-            tags.dispatchEvent(new Event('input', { bubbles: true }))
-            tags.focus()
+            field.value = `${[...parts().slice(0, -1).filter(Boolean), name].join(', ')}, `
+            field.dispatchEvent(new Event('input', { bubbles: true }))
+            field.focus()
           })
           return button
         }))
       } catch { /* They can still be written out. */ }
     }
-    tags.addEventListener('focus', show)
-    tags.addEventListener('input', () => {
+    field.addEventListener('focus', show)
+    field.addEventListener('input', () => {
       clearTimeout(timer)
       timer = setTimeout(show, 150)
     })

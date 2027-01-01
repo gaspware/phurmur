@@ -3,6 +3,7 @@ import type { PageKind } from '../blocks/layout.ts'
 import { renderArea, type View } from '../blocks/render.tsx'
 import { t } from '../core/i18n.ts'
 import { countNotices } from '../members/notices.ts'
+import { countNew, countReported } from '../messages/queries.ts'
 import { countOpen, FOREVER } from '../moderation/queries.ts'
 import { Icon } from './icons.tsx'
 import { Avatar, Time } from './parts.tsx'
@@ -27,7 +28,10 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
     ...['above', 'main', 'side', 'below'].map((area) => show(own, area)),
   ])
   const moderated = web.moderated(c)
-  const open = moderated.length ? await countOpen(forum.sql, moderated) : null
+  const warns = !!user && c.var.who.can('members.warn')
+  const open = moderated.length || warns ? await countOpen(forum.sql, moderated) : null
+  if (open && warns) open.reports += await countReported(forum.sql)
+  const messages = user ? await countNew(forum.sql, user.id) : 0
   const notices = user ? await countNotices(forum.sql, user.id, web.viewable(c)) : 0
   const writes = user && web.viewable(c).some((id) => c.var.who.can('topic.create', id))
   const here = view.page === 'section' && view.section && c.var.who.can('topic.create', view.section.id) ? `/s/${view.section.slug}/new` : '/new'
@@ -67,6 +71,12 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
               {user ? (
                 <>
                   {writes && <a class="button start" href={here}><Icon name="plus" /><span>{t('New topic')}</span></a>}
+                  {(messages > 0 || c.var.who.can('message.send')) && (
+                    <a href="/messages" class="tap" title={t('Messages')}>
+                      <Icon name="mail" /><span class="unseen">{messages ? t('Messages ({n})', { n: messages }) : t('Messages')}</span>
+                      {messages > 0 && <span class="badge" aria-hidden="true">{messages > 99 ? '99+' : messages}</span>}
+                    </a>
+                  )}
                   <a href="/notifications" class="tap" title={t('Notifications')}>
                     <Icon name="bell" /><span class="unseen">{notices ? t('Notifications ({n})', { n: notices }) : t('Notifications')}</span>
                     {notices > 0 && <span class="badge" aria-hidden="true">{notices > 99 ? '99+' : notices}</span>}
@@ -78,6 +88,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
                     </summary>
                     <div>
                       <a href={`/u/${encodeURIComponent(user.username)}`}>{user.username}</a>
+                      <a href="/messages">{t('Messages')}</a>
                       <a href="/unread">{t('Unread')}</a>
                       <a href="/saved">{t('Saved posts')}</a>
                       <a href="/drafts">{t('Drafts')}</a>

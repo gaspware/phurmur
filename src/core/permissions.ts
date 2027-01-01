@@ -19,6 +19,7 @@ export const corePermissions: PermissionDef[] = [
   { id: 'image.upload', label: 'Add images to posts', scope: 'forum', defaults: ['members', 'moderators'] },
   { id: 'file.upload', label: 'Attach files to posts', scope: 'forum', defaults: ['members', 'moderators'] },
   { id: 'tag.create', label: 'Make new tags', scope: 'forum', defaults: ['members', 'moderators'] },
+  { id: 'message.send', label: 'Send private messages', scope: 'forum', defaults: ['members', 'moderators'] },
   { id: 'moderate', label: 'Moderate topics and replies', scope: 'section', defaults: ['moderators'] },
   { id: 'members.warn', label: 'Warn and suspend members', scope: 'forum', defaults: ['moderators'] },
 ]
@@ -82,3 +83,7 @@ export class Permissions {
     }
   }
 }
+
+/** Those who run the forum: admins, and whoever moderates a section or warns members. */
+export const isStaff = (permissions: Permissions, groups: Group[]) =>
+  groups.some((g) => g.system === 'admins') || permissions.can(groups, 'members.warn') || permissions.sections.some((id) => permissions.can(groups, 'moderate', id))

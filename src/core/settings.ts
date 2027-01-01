@@ -46,6 +46,8 @@ export type Settings = {
   /** The endings of files members may attach, and how large one may be. */
   fileTypes: string[]
   fileMb: number
+  /** Members who moderate or run the forum must have a second step when they sign in with a password. */
+  staffTwoStep: boolean
   /** Turns off passwords here, so the outside service is the only way in. */
   oidcOnly: boolean
 }
@@ -54,7 +56,7 @@ const defaults: Settings = {
   name: 'Phurmur', logo: '', theme: 'starter', headerLinks: [], footerLinks: [],
   signUp: false, approveFirst: 1, newcomerLinks: 1, newcomerPerHour: 5, heldWords: [],
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
-  oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false,
+  oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false, staffTwoStep: false,
   dailyBackup: true, checkVersion: true, newVersion: null, lastVersion: '', guideDone: true,
   linkPreviews: true, fileMb: 10,
   fileTypes: ['pdf', 'txt', 'log', 'md', 'csv', 'json', 'xml', 'yml', 'yaml', 'diff', 'patch', 'zip', 'gz', '7z', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'mp3', 'ogg', 'mp4', 'webm'],

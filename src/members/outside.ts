@@ -7,6 +7,8 @@ export type Identity = { issuer: string; subject: string; email: string; emailVe
 export type Attempt = { state: string; nonce: string; verifier: string; next: string; link: boolean }
 
 export const outsideReady = (forum: Forum) => !!(forum.settings.all.oidcIssuer && forum.settings.all.oidcClientId)
+/** Whether people can sign in here with a password or a passkey. Always in safe mode, so an admin isn't locked out. */
+export const passwordsOn = (forum: Forum) => !(forum.settings.all.oidcOnly && outsideReady(forum)) || forum.config.safeMode
 export const callbackUrl = (forum: Forum) => `${forum.config.origin}/auth/callback`
 
 /**

@@ -20,9 +20,12 @@ import { forumRoutes } from '../forum/routes.tsx'
 import { frameHosts } from '../forum/previews.ts'
 import { findSession, hasUsers } from '../members/queries.ts'
 import { noticeRoutes, unsubscribeRoute } from '../members/notice-routes.tsx'
+import { messageRoutes } from '../messages/routes.tsx'
+import { passwordsOn } from '../members/outside.ts'
 import { memberRoutes } from '../members/routes.tsx'
 import { setupRoutes } from '../members/setup.tsx'
 import { moderationRoutes } from '../moderation/routes.tsx'
+import { isStaff } from '../core/permissions.ts'
 import { createWeb, type C, type Env } from './context.tsx'
 import { readFile } from './version.ts'
 
@@ -76,7 +79,7 @@ export function createApp(forum: Forum, setupCode: string) {
     return c.body(data as Uint8Array<ArrayBuffer>, 200, { 'Content-Type': type, 'Cache-Control': cache })
   }
   const file = (path: string | null) => (path ? readFileAsync(path).catch(() => null) : null)
-  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js', 'page.js', 'write.js', 'editor.js']) {
+  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js', 'page.js', 'write.js', 'passkey.js', 'editor.js']) {
     const data = new TextEncoder().encode(asset(name))
     const small = gzipSync(data)
     app.get(`/${name}`, (c) => {
@@ -116,13 +119,13 @@ export function createApp(forum: Forum, setupCode: string) {
   const takesFiles = ['/admin/extensions/install', '/admin/themes/install', '/admin/images']
   // A bit more than a file may be, so the page can say that it is too large.
   const upload: MiddlewareHandler = (c, next) => limit((Math.max(20, forum.settings.all.fileMb) + 5) * 1024 * 1024)(c, next)
-  const takesUpload = /^\/(uploads|account\/avatar|s\/[^/]+\/new|t\/\d+\/reply|posts\/\d+\/edit)$/
+  const takesUpload = /^\/(uploads|account\/avatar|s\/[^/]+\/new|t\/\d+\/reply|posts\/\d+\/edit|messages\/new|messages\/\d+)$/
   // Written to disk as they arrive, after a check of who sends them.
   const takesBackup = ['/admin/system/upload', '/setup/restore']
   app.use((c, next) => (takesBackup.includes(c.req.path) ? next() : (takesFiles.includes(c.req.path) ? large : takesUpload.test(c.req.path) ? upload : small)(c, next)))
 
   /** What people can still send while they are suspended. */
-  const mayAlways = /^\/(sign-in|sign-out|forgot|reset|confirm|account|auth)(\/|$)/
+  const mayAlways = /^\/(sign-in|sign-out|forgot|reset|confirm|account|auth|passkeys)(\/|$)/
   // Set once and never unset, so the check stops costing a query.
   let ready = false
   app.use(async (c, next) => {
@@ -144,6 +147,10 @@ export function createApp(forum: Forum, setupCode: string) {
     if (user?.suspended && c.req.method === 'POST' && !mayAlways.test(c.req.path)) {
       return web.message(c, 403, t('You are suspended'), t('You can read but not write for now.'))
     }
+    // A stolen password of someone who runs the forum does the most harm.
+    if (user?.hasPassword && !user.twoStep && forum.settings.all.staffTwoStep && passwordsOn(forum) && isStaff(permissions, groups) && !mayAlways.test(c.req.path)) {
+      return c.redirect('/account/two-step?required', 303)
+    }
     // The layout editor shows pages with unsaved changes, also as a visitor sees them.
     const preview = c.req.query('preview')
     if (preview && user && c.var.who.isAdmin) {
@@ -161,6 +168,7 @@ export function createApp(forum: Forum, setupCode: string) {
 
   setupRoutes(app, web, setupCode)
   memberRoutes(app, web)
+  messageRoutes(app, web)
   moderationRoutes(app, web)
   noticeRoutes(app, web)
   findingRoutes(app, web)
