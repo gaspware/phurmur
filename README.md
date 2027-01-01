@@ -1,5 +1,10 @@
 # Phurmur
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-on-dark.svg">
+  <img src="docs/logo-on-light.svg" alt="Phurmur" height="72">
+</picture>
+
 A self-hosted community platform: forum, members, groups and permissions, with extensions, themes and a layout editor. It needs a server with Docker and brings its own PostgreSQL database. Pages work without JavaScript.
 
 **Before 1.0.0** the extension API and the theme format can still change. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
