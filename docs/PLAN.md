@@ -14,9 +14,16 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 8. **0.8 Running it** (done): setup guide, news about new versions, a backup before each upgrade, backup and restore, download or delete my data, security review.
 9. **0.9 Usability and design** (done): the forum feels modern, easy and intuitive, on a phone as well as a computer. The admin chooses how sections and subsections are listed: classic list, cards, compact, or grouped under headings. Topic lists get the same kind of choice. Posts are written in a visual editor that shows the text as it will be published, with buttons for headings, bold, lists, links, quotes, code, tables and images. Posts stay stored as Markdown, and the plain text box stays for those who prefer it or have no JavaScript.
 10. **0.10 Beta**: the first real community opens on it. Before that: a Compose file and guide for Coolify, and a header and footer shared with the community's other sites (done).
-11. **1.0.0**: the extension API and theme format are fixed.
+11. **0.11 Finding and keeping**: tags on topics, saving posts for later, ignoring a member, hidden spoiler text, files other than images, link previews and embedded video, and a sitemap and previews for search engines and shared links.
+12. **0.12 Private and safe**: private messages between two or more members, and two-step sign-in with an app or a passkey.
+13. **0.13 Live**: new posts and notifications without reloading, push notifications, email summaries, and replying by email.
+14. **0.14 Growing**: trust levels that give members more rights by themselves, statistics for admins, an API for other programs, and more languages.
+15. **0.15 Official extensions**, each in its own repository: badges, voting on answers and suggestions, articles, and assigning topics to moderators. What they need that the extension API lacks is added to it, so they also test it before it is fixed.
+16. **1.0.0**: the extension API and theme format are fixed.
 
-Later: private messages, badges, live updates, push notifications, paid extensions, import from other forum software, more languages.
+As extensions in their own repositories, and not needed for 1.0.0: live chat, wiki posts, AI summaries and translation, calendar, media gallery, clubs.
+
+Later: paid extensions, import from other forum software.
 
 ## Choices
 
