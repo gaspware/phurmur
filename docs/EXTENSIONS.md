@@ -1,6 +1,11 @@
 # Writing extensions
 
-Extension API version **1**. It may still change until Phurmur 1.0.0.
+Extension API version **1**. It may still change until Phurmur 1.0.0. From then on:
+
+- What this page describes keeps working in every Phurmur 1.x. An extension made for version 1 doesn't have to change.
+- Something new raises the version. Put the lowest version that has what you use in `api`, and an older Phurmur says that it has to be upgraded first.
+- Only Phurmur 2 may take something away or change what it means.
+- What this page doesn't describe isn't promised: other class names, Phurmur's own tables, and anything you find by reading the code.
 
 An extension is a folder, packed as a zip, with a manifest and a JavaScript file. It runs inside Phurmur with full access, so people must trust it. The admin sees what it asks for before turning it on, and an update that asks for more has to be approved again.
 
@@ -58,6 +63,8 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 - `phurmur.html` builds HTML and escapes every value in it. Plain text is escaped as well.
 - `phurmur.slot(place, { prepare, render })` adds something to a page. `render(item, context, prepared)` runs for each item. `prepare(items, context)` is optional and runs once, so a page with 20 posts needs one query. The context has `member`, `admin` (whether it is an admin), `can` and `topic`.
 - `phurmur.postHtml((html, post) => html)` changes a post's finished HTML. The result is not cleaned, so escape what you add.
+
+An admin or moderator, and someone who just wrote, also see what is hidden or waits for approval. `state` of a topic or post is then `hidden` or `waiting` instead of `shown`. Places for topics and posts get those too, and the events don't.
 
 | Place | Item |
 | --- | --- |

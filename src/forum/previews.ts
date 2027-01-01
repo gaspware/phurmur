@@ -33,6 +33,44 @@ const tidy = (text: unknown, length: number) => {
   return words.length > length ? `${words.slice(0, length - 1).trimEnd()}…` : words
 }
 
+/**
+ * The meta tags and the title of a page. It reads each character once, because whoever made the page may want this to take forever:
+ * a regular expression that starts over at every "<meta" took minutes for half a megabyte of them.
+ */
+function readHead(page: string): { meta: Map<string, string>; title: string | undefined } {
+  const meta = new Map<string, string>()
+  let title: string | undefined
+  // Only A to Z, because other letters can change the length, and then the places no longer fit.
+  const small = page.replace(/[A-Z]+/g, (x) => x.toLowerCase())
+  for (let at = page.indexOf('<'); at >= 0; at = page.indexOf('<', at)) {
+    if (page.startsWith('<!--', at)) {
+      at = page.indexOf('-->', at)
+      if (at < 0) break
+      continue
+    }
+    const name = /^[a-z]{1,10}/.exec(small.slice(at + 1, at + 12))?.[0]
+    let end = at + 1
+    for (let quote = ''; end < page.length && (quote || page[end] !== '>'); end++) {
+      const x = page[end]!
+      if (quote) quote = x === quote ? '' : quote
+      else if (name && (x === '"' || x === "'")) quote = x
+    }
+    if (end >= page.length) break
+    if (name === 'meta' && end - at < 5000) {
+      const values: Record<string, string> = {}
+      for (const m of page.slice(at + 5, end).matchAll(/[\s/]*([^\s=/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?|["'=]/gy)) if (m[1]) values[m[1].toLowerCase()] ??= m[2] ?? m[3] ?? m[4] ?? ''
+      const about = (values.property ?? values.name ?? '').toLowerCase()
+      if (about && values.content && !meta.has(about)) meta.set(about, values.content)
+    } else if (name === 'title') title ??= page.slice(end + 1, page.indexOf('<', end) < 0 ? undefined : page.indexOf('<', end))
+    else if (name === 'script' || name === 'style') {
+      end = small.indexOf(`</${name}`, end)
+      if (end < 0) break
+    }
+    at = end
+  }
+  return { meta, title }
+}
+
 /** What a page says about itself, from the top of its HTML. */
 export function readPage({ url, type, data }: Fetched): Omit<Preview, 'url'> | null {
   if (!/^(text\/html|application\/xhtml\+xml)/.test(type)) return null
@@ -43,14 +81,8 @@ export function readPage({ url, type, data }: Fetched): Omit<Preview, 'url'> | n
   } catch {
     page = data.toString('utf8')
   }
-  page = page.replace(/<!--[^]*?-->|<(script|style)\b[^]*?<\/\1>/gi, '')
-  const meta = new Map<string, string>()
-  for (const [tag] of page.matchAll(/<meta\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
-    const values = Object.fromEntries([...tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)].map((m) => [m[1]!.toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '']))
-    const name = (values.property ?? values.name ?? '').toLowerCase()
-    if (name && values.content && !meta.has(name)) meta.set(name, values.content)
-  }
-  const title = tidy(meta.get('og:title') ?? meta.get('twitter:title') ?? /<title[^>]*>([^<]*)/i.exec(page)?.[1], 200)
+  const { meta, title: called } = readHead(page)
+  const title = tidy(meta.get('og:title') ?? meta.get('twitter:title') ?? called, 200)
   if (!title) return null
   const image = decodeHTML(meta.get('og:image:secure_url') ?? meta.get('og:image') ?? meta.get('twitter:image') ?? '').trim()
   return {

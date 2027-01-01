@@ -1,6 +1,6 @@
 # Making themes
 
-Theme format **1**. It may still change until Phurmur 1.0.0.
+Theme format **1**. It may still change until Phurmur 1.0.0. From then on a theme for format 1 works in every Phurmur 1.x. New blocks, fields, looks and tokens raise the format, so put the lowest one that has what you use in `phurmurTheme`. Only Phurmur 2 may take something away.
 
 A theme sets the look and the layout of a forum. It holds no program code: no scripts, no HTML files and no HTML blocks. Style sheets can only load files from the forum itself, so a theme can't send anything to other sites. It can still hide or cover things on a page, so look at one before you use it. The admin pages never use the theme.
 
