@@ -13,6 +13,7 @@ export type Member = {
   avatar: string | null
 }
 type Awaitable<T> = T | Promise<T>
+type InTheirLanguage<T> = T | (() => T)
 /** The result of html`...`, or text that will be escaped. False, null and undefined show nothing. */
 export type Html = ReturnType<typeof html> | string | false | null | undefined
 
@@ -75,6 +76,17 @@ export type ExtensionApi = {
   readonly version: string
   /** Builds HTML and escapes every value put into it. */
   html: typeof html
+  /**
+   * A text in the language of whoever it is for, from languages/<code>.json in the extension. {name} is filled in from the values.
+   * Names, labels and descriptions in phurmur.json, permissions and blocks are translated by themselves.
+   */
+  t: (text: string, values?: Record<string, string | number>) => string
+  /** The same with a number: one text for 1 and one for the rest, where {n} is the number. */
+  tn: (one: string, many: string, n: number, values?: Record<string, string | number>) => string
+  /** A date in that language, in UTC, with the time when the second value is true. */
+  date: (at: Date, time?: boolean) => string
+  /** The code of that language, such as en or nb. */
+  readonly language: string
   /** The value of one of the settings in phurmur.json. */
   setting: (key: string) => any
   /** Writes to the extension's log, which the admin can read. */
@@ -133,11 +145,11 @@ export type ExtensionApi = {
   sections: { list: () => Promise<Section[]> }
   members: {
     get: (id: string) => Promise<Member | null>
-    /** Needs "mail". Sends in the background, without showing the address to the extension. */
-    mail: (id: string, message: { subject: string; text: string }) => Promise<void>
+    /** Needs "mail". Sends in the background, without showing the address to the extension. A function runs in the member's language. */
+    mail: (id: string, message: InTheirLanguage<{ subject: string; text: string }>) => Promise<void>
   }
-  /** Needs "notifications". Shows a line under the member's notifications, which leads to a path on this forum. */
-  notify: (memberId: string, message: { text: string; path: string }) => Promise<void>
+  /** Needs "notifications". Shows a line under the member's notifications, which leads to a path on this forum. A function runs in the member's language. */
+  notify: (memberId: string, message: InTheirLanguage<{ text: string; path: string }>) => Promise<void>
 
   /** Needs "database". Queries run in the extension's own schema; Phurmur's tables are in "public". */
   readonly sql: Sql

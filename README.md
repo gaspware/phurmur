@@ -85,7 +85,10 @@ Only the layout editor and the previews need JavaScript. Where it is on, it also
 - Under **Account** members can turn on notifications for a phone or computer, also while the forum is closed. This needs HTTPS. On an iPhone the forum has to be on the home screen first.
 - Members can ask for a daily or weekly email with what they haven't read.
 - With a mailbox under **Admin → Email**, members can answer notifications by email. Use a mailbox of its own, because the forum deletes everything in it after reading. It needs POP3, and has to accept addresses with a plus, such as `reply+code@example.com`. A catch-all mailbox works too.
-- **Admin → Forum** has the icon for tabs, notifications and home screens.
+- **Admin → Forum** has the icon for tabs, notifications and home screens, and the language of the forum: English or Norwegian. Members can choose another one under **Account**. [docs/LANGUAGES.md](docs/LANGUAGES.md) says how to add one.
+- Groups can take in members by themselves, after some days and posts. Set it on the group under **Admin → Groups**, where a button makes two such groups to start with. That way people you know can do more, and newcomers less.
+- **Admin → Statistics** shows how the forum grows. It only counts, and never keeps who looked at what.
+- Other programs can read and write through an API. [docs/API.md](docs/API.md) says how.
 - Give a topic up to five tags, and find others by theirs under `/tags`. Save posts to find them again under **Saved posts**.
 - Ignore a member on their profile to see less of what they write. They aren't told.
 - Write privately to one or more members under **Messages**. Only the people in a conversation can read it. A member can choose that only moderators may start one with them.

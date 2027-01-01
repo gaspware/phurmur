@@ -1,19 +1,17 @@
 import type { Child } from 'hono/jsx'
-import { t, tn } from '../core/i18n.ts'
+import { formatDate, t, tn } from '../core/i18n.ts'
 
-const dateTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })
-const dateOnly = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })
 /** How long ago something was, or the date when that is more than a week. The exact time shows when you point at it. */
 export const Time = ({ at, day, exact }: { at: Date; day?: boolean; exact?: boolean }) => {
-  const full = `${dateTime.format(at)} UTC`
-  return <time datetime={at.toISOString()} title={full}>{exact || +at > Date.now() + 60_000 ? full : day ? dateOnly.format(at) : ago(at)}</time>
+  const full = `${formatDate(at, true)} UTC`
+  return <time datetime={at.toISOString()} title={full}>{exact || +at > Date.now() + 60_000 ? full : day ? formatDate(at) : ago(at)}</time>
 }
 function ago(at: Date): string {
   const minutes = Math.floor((Date.now() - +at) / 60_000)
   const hours = Math.floor(minutes / 60)
   const days = Math.floor(hours / 24)
   return minutes < 1 ? t('just now') : minutes < 60 ? t('{n} min ago', { n: minutes })
-    : hours < 24 ? tn('{n} hour ago', '{n} hours ago', hours) : days < 8 ? tn('{n} day ago', '{n} days ago', days) : dateOnly.format(at)
+    : hours < 24 ? tn('{n} hour ago', '{n} hours ago', hours) : days < 8 ? tn('{n} day ago', '{n} days ago', days) : formatDate(at)
 }
 
 export const Problem = ({ text }: { text?: string | null }) => (text ? <p class="problem" role="alert">{text}</p> : null)

@@ -1,10 +1,11 @@
-import { t } from '../core/i18n.ts'
+import { inLanguage, t, tn } from '../core/i18n.ts'
 import { mailReady, sendMail } from '../core/mail.ts'
-import type { Group, PermissionDef } from '../core/permissions.ts'
+import { groupName, type Group, type PermissionDef } from '../core/permissions.ts'
 import { capabilities } from '../extensions/manifest.ts'
 import { isIcon, sectionColours, SectionIcon } from '../forum/parts.tsx'
 import { listSections, findSection, slugify, type SectionSummary } from '../forum/queries.ts'
 import { NEWCOMER_POSTS } from '../moderation/check.ts'
+import { updateLevels, usualLevels } from '../members/levels.ts'
 import { deleteMember } from '../members/data.ts'
 import { findAccount } from '../members/queries.ts'
 import { needsSecond, removeWay } from '../members/two-step.ts'
@@ -38,18 +39,18 @@ export function adminRoutes(app: App, web: Web) {
   const PermissionTable = ({ defs, section }: { defs: PermissionDef[]; section: string | null }) => (
     <div class="scroll">
       <table>
-        <thead><tr><th>{t('Group')}</th>{defs.map((d) => <th>{d.label}</th>)}</tr></thead>
+        <thead><tr><th>{t('Group')}</th>{defs.map((d) => <th>{t(d.label)}</th>)}</tr></thead>
         <tbody>
           {editable().map((g) => (
             <tr>
-              <th>{g.name}</th>
+              <th>{groupName(g)}</th>
               {defs.map((d) => {
                 const rule = permissions.rule(g.id, section, d.id)
                 // What applies when this place has no rule of its own.
                 const result = permissions.groupCan(g, d.id, section) ? t('yes') : t('no')
                 return (
                   <td>
-                    <select name={`${g.id}/${d.id}`} aria-label={`${g.name}: ${d.label}`}>
+                    <select name={`${g.id}/${d.id}`} aria-label={`${groupName(g)}: ${t(d.label)}`}>
                       <option value="" selected={rule === undefined}>
                         {rule === undefined ? t('Default ({result})', { result }) : t('Default')}
                       </option>
@@ -235,14 +236,21 @@ export function adminRoutes(app: App, web: Web) {
         <PermissionTable defs={defs()} section={null} />
         <button class="button">{t('Save permissions')}</button>
       </form>
-      <h2>{t('Your own groups')}</h2>
+      <h2>{t('Who is in them')}</h2>
       <ul>
-        {permissions.groups.filter((g) => !g.system).map((g) => (
+        {joinable().map((g) => (
           <li>
-            <form method="post" action={`/admin/groups/${g.id}/remove`} class="row">{g.name} <button class="link">{t('Remove')}</button></form>
+            <a href={`/admin/groups/${g.id}`}>{groupName(g)}</a>
+            {g.autoDays !== null && <span class="meta"> · {t('Members join by themselves after {days} days and {posts} posts', { days: g.autoDays, posts: g.autoPosts })}</span>}
           </li>
         ))}
       </ul>
+      {!permissions.groups.some((g) => g.autoDays !== null) && (
+        <form method="post" action="/admin/groups/levels">
+          <p>{t('Members can also join a group by themselves once they have been here for a while. That way people you know can do more, and newcomers less.')}</p>
+          <button class="button quiet">{t('Make two such groups to start with')}</button>
+        </form>
+      )}
       <form method="post" class="stack">
         <Field name="name" label={t('New group')} required maxlength={40} />
         <button>{t('Add group')}</button>
@@ -262,6 +270,77 @@ export function adminRoutes(app: App, web: Web) {
     await savePermissions(c, defs(), null)
     return saved(c, '/admin/groups')
   })
+  app.post('/admin/groups/levels', async (c) => {
+    await sql.begin(async (tx) => {
+      for (const { name, days, posts, clean } of usualLevels()) {
+        if (permissions.groups.some((g) => g.name.toLowerCase() === name.toLowerCase())) continue
+        await tx`INSERT INTO groups (name, position, auto_days, auto_posts, auto_clean, shown) VALUES (${name}, 10, ${days}, ${posts}, ${clean}, true)`
+      }
+    })
+    await permissions.load(sql)
+    await updateLevels(forum)
+    return saved(c, '/admin/groups')
+  })
+
+  const autoFields = ['days', 'posts', 'clean'] as const
+  const groupPage = async (c: C, id: string, v?: Record<string, string>, problem?: string) => {
+    const g = permissions.groups.find((x) => x.id === id && !['guests', 'members'].includes(x.system ?? ''))
+    if (!g) return web.notFound(c)
+    const [count] = await sql<{ n: number; self: number }[]>`SELECT count(*)::int AS n, count(*) FILTER (WHERE by_itself)::int AS self FROM user_groups WHERE group_id = ${id}`
+    const value = v ?? { name: g.name, shown: g.shown ? 'yes' : '', auto: g.autoDays !== null ? 'yes' : '', days: String(g.autoDays ?? 14), posts: String(g.autoPosts || 10), clean: String(g.autoDays === null ? 30 : g.autoClean) }
+    return show(c, groupName(g), (
+      <>
+        <p>{tn('{n} member', '{n} members', count!.n)}{count!.self > 0 && ` · ${t('{n} of them joined by themselves', { n: count!.self })}`}</p>
+        <form method="post" class="stack">
+          {!g.system && <Field name="name" label={t('Name')} value={value.name} required maxlength={40} />}
+          <Check name="shown" label={t('Show the name of the group beside what its members write')} checked={value.shown === 'yes'} />
+          {!g.system && (
+            <>
+              <h2>{t('Joining by itself')}</h2>
+              <Check name="auto" label={t('Members join this group by themselves')} checked={value.auto === 'yes'} />
+              <Field name="days" label={t('Days since they joined the forum')} type="number" value={value.days} />
+              <Field name="posts" label={t('Posts everyone can see')} type="number" value={value.posts} />
+              <Field name="clean" label={t('Days without a warning')} type="number" value={value.clean} help={t('0 means that warnings don’t matter.')} />
+              <p class="meta">{t('This is looked at every hour. Someone who no longer fits leaves the group again, such as after a warning. Members you add yourself stay.')}</p>
+              <p class="meta">{t('What the group may do is set under Groups. To let only its members do something, choose No for Members and Yes for this group.')}</p>
+            </>
+          )}
+          <button>{t('Save')}</button>
+        </form>
+        {!g.system && (
+          <>
+            <h2>{t('Remove')}</h2>
+            <form method="post" action={`/admin/groups/${g.id}/remove`}>
+              <p>{t('Its members stay on the forum, without what the group let them do.')}</p>
+              <button class="button quiet">{t('Remove group')}</button>
+            </form>
+          </>
+        )}
+      </>
+    ), problem)
+  }
+  app.get(`/admin/groups/:id${ID}`, (c) => groupPage(c, c.req.param('id')))
+  app.post(`/admin/groups/:id${ID}`, async (c) => {
+    const id = c.req.param('id')
+    const g = permissions.groups.find((x) => x.id === id)
+    if (!g) return web.notFound(c)
+    const v = (await web.form(c)).values('name', 'shown', 'auto', ...autoFields)
+    if (g.system) await sql`UPDATE groups SET shown = ${v.shown === 'yes'} WHERE id = ${id}`
+    else {
+      const numbers = autoFields.map((k) => (/^\d{1,5}$/.test(v[k]) ? Number(v[k]) : NaN)) as [number, number, number]
+      const [days, posts, clean] = numbers
+      if (!v.name || v.name.length > 40) return groupPage(c, id, v, t('Give the group a name of at most 40 characters.'))
+      if (permissions.groups.some((x) => x.id !== id && x.name.toLowerCase() === v.name.toLowerCase())) return groupPage(c, id, v, t('There is already a group with that name.'))
+      const auto = v.auto === 'yes'
+      if (auto && numbers.some(Number.isNaN)) return groupPage(c, id, v, t('Use whole numbers, from 0 to 99999.'))
+      await sql`UPDATE groups SET name = ${v.name}, shown = ${v.shown === 'yes'}, auto_days = ${auto ? days : null}, auto_posts = ${auto ? posts : 0}, auto_clean = ${auto ? clean : 0} WHERE id = ${id}`
+      // Those who joined by themselves leave when that is turned off.
+      if (!auto) await sql`DELETE FROM user_groups WHERE group_id = ${id} AND by_itself`
+    }
+    await permissions.load(sql)
+    await updateLevels(forum)
+    return saved(c, `/admin/groups/${id}`)
+  })
   app.post(`/admin/groups/:id${ID}/remove`, async (c) => {
     await sql`DELETE FROM groups WHERE id = ${c.req.param('id')} AND system IS NULL`
     await permissions.load(sql)
@@ -274,7 +353,7 @@ export function adminRoutes(app: App, web: Web) {
   const memberColumns = sql`id, username, email, created_at AS "createdAt", email_confirmed_at IS NOT NULL AS confirmed,
     ARRAY(SELECT group_id FROM user_groups WHERE user_id = users.id) AS groups`
   const joinable = () => permissions.groups.filter((g) => g.system !== 'guests' && g.system !== 'members')
-  const groupNames = (row: Row, groups: Group[]) => groups.filter((g) => row.groups.includes(g.id)).map((g) => g.name).join(', ')
+  const groupNames = (row: Row, groups: Group[]) => groups.filter((g) => row.groups.includes(g.id)).map(groupName).join(', ')
 
   app.get('/admin/members', async (c) => {
     const search = c.req.query('q')?.trim() ?? ''
@@ -311,7 +390,7 @@ export function adminRoutes(app: App, web: Web) {
       <>
         <p>{m.email}</p>
         <form method="post" class="stack">
-          {joinable().map((g) => <Check name={`group-${g.id}`} label={g.name} checked={m.groups.includes(g.id)} />)}
+          {joinable().map((g) => <Check name={`group-${g.id}`} label={groupName(g)} checked={m.groups.includes(g.id)} />)}
           <button>{t('Save groups')}</button>
         </form>
         {(await needsSecond(sql, m.id)) && (
@@ -343,8 +422,8 @@ export function adminRoutes(app: App, web: Web) {
       if (!(await tx`SELECT 1 FROM users WHERE id = ${id}`).length) return true
       const others = await tx`SELECT 1 FROM user_groups WHERE group_id = ${admins!.id} AND user_id <> ${id} LIMIT 1`
       if (!wanted.includes(admins!.id) && !others.length) return false
-      await tx`DELETE FROM user_groups WHERE user_id = ${id}`
-      for (const g of wanted) await tx`INSERT INTO user_groups (user_id, group_id) VALUES (${id}, ${g})`
+      await tx`DELETE FROM user_groups WHERE user_id = ${id} AND NOT (group_id = ANY (${wanted}::bigint[]))`
+      for (const g of wanted) await tx`INSERT INTO user_groups (user_id, group_id) VALUES (${id}, ${g}) ON CONFLICT DO NOTHING`
       return true
     })
     return ok ? saved(c, `/admin/members/${id}`) : memberPage(c, id, t('The forum needs at least one admin.'))
@@ -355,10 +434,10 @@ export function adminRoutes(app: App, web: Web) {
     if (!account) return web.notFound(c)
     await removeWay(sql, account.id, 'all')
     await log(sql, { actorId: c.var.who.user!.id, action: 'two-step-off', subject: account.username, userId: account.id })
-    if (mailReady(forum.settings.all)) await forum.mail({
+    if (mailReady(forum.settings.all)) await inLanguage(account.language, () => forum.mail({
       to: account.email, subject: t('The protection of your account at {name} changed', { name: forum.settings.all.name }),
       text: t('An admin turned off two-step sign-in for you. Turn it on again here: {url}', { url: `${forum.config.origin}/account/two-step` }),
-    })
+    }))
     return saved(c, `/admin/members/${account.id}`)
   })
 

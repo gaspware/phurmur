@@ -17,6 +17,7 @@ COPY package.json LICENSE ./
 COPY migrations migrations
 COPY --from=build /app/public public
 COPY extensions extensions
+COPY languages languages
 COPY themes themes
 RUN mkdir /data && chown node:node /data
 ENV DATA_DIR=/data

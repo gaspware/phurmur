@@ -1,10 +1,13 @@
 import type { Db } from '../db/client.ts'
+import { setMainLanguage } from './i18n.ts'
 import type { Release } from './updates.ts'
 import type { Vault } from './crypto.ts'
 
 export type Link = { label: string; url: string }
 export type Settings = {
   name: string
+  /** For visitors, and members who didn't choose one. */
+  language: string
   /** An uploaded image, by file name. */
   logo: string
   /** The id of the theme in use. */
@@ -63,7 +66,7 @@ export type Settings = {
 }
 
 const defaults: Settings = {
-  name: 'Phurmur', logo: '', theme: 'starter', headerLinks: [], footerLinks: [],
+  name: 'Phurmur', language: 'en', logo: '', theme: 'starter', headerLinks: [], footerLinks: [],
   signUp: false, approveFirst: 1, newcomerLinks: 1, newcomerPerHour: 5, heldWords: [],
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
   inHost: '', inPort: 995, inUser: '', inPassword: '', inAddress: '', pushKeys: '', icon: '',
@@ -93,6 +96,7 @@ export class SettingsStore {
         r.key, (secret as string[]).includes(r.key) ? this.vault.open(String(r.value)) : r.value,
       ])),
     }
+    setMainLanguage(this.#values.language)
   }
 
   async save(db: Db, changes: Partial<Settings>) {
@@ -102,6 +106,7 @@ export class SettingsStore {
         ON CONFLICT (key) DO UPDATE SET value = excluded.value`
     }
     this.#values = { ...this.#values, ...changes }
+    if (changes.language) setMainLanguage(changes.language)
   }
 }
 

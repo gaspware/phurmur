@@ -132,10 +132,23 @@ A topic has `pinned` and `locked`. A moderator can move a topic to another secti
 - `phurmur.sections`: `list()`
 - `phurmur.members`: `get(id)`, and `mail(id, { subject, text })`, which doesn't show you the address
 - `phurmur.memberData({ export, remove })` is for extensions that keep something about members. `export(member)` returns what goes into the file a member can download under Account, as plain data. `remove(member)` runs after an account is deleted. Tables that refer to `public.users` with `ON DELETE CASCADE` are already cleared by then, so most extensions only need `export`.
-- `phurmur.notify(memberId, { text, path })` adds a line to the member's notifications. `path` is a page on this forum, such as `phurmur.topics.url(topic)`. Only send it to members who may see that page.
+- `phurmur.notify(memberId, { text, path })` adds a line to the member's notifications. `path` is a page on this forum, such as `phurmur.topics.url(topic)`. Only send it to members who may see that page. Give a function that returns the same, and it runs in the language of that member. This works for `phurmur.members.mail` as well.
 
 A member and a post have `avatar`, the address of the picture or null. A post has `editedAt`, null until it is edited.
 A section has `icon`, an emoji or two letters, and `colour`, both empty when the admin chose none.
+
+## Other languages
+
+```js
+phurmur.t('Go to the answer')
+phurmur.t('Back to “{title}”', { title: topic.title })
+phurmur.tn('{n} person voted.', '{n} people voted.', voters)
+```
+
+- `phurmur.t(text, values)` gives a text in the language of whoever looks at the page, and `phurmur.tn(one, many, n, values)` chooses by a number. Write the English in the code, and put the rest in `languages/<code>.json` beside `phurmur.json`. [LANGUAGES.md](LANGUAGES.md) has the format. A text that is missing shows in English.
+- The name, description and settings in `phurmur.json`, and the labels of permissions and blocks, are translated by themselves when their English text is in that file.
+- Call `t` while you build a page, not when the extension starts, because every reader can have another language.
+- `phurmur.date(date, true)` writes a date, with the time when the second value is `true`. Times are in UTC. `phurmur.language` is the code of the language, such as `en`.
 
 ## Its own data
 

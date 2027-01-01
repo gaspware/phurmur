@@ -1,7 +1,7 @@
 {
   "id": "reactions",
   "name": "Reactions",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Members answer a post with an emoji instead of a whole reply.",
   "api": 1,
   "capabilities": ["pages", "database", "notifications"],

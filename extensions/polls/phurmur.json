@@ -1,7 +1,7 @@
 {
   "id": "polls",
   "name": "Polls",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The person who starts a topic can add a question with choices to vote on.",
   "api": 1,
   "capabilities": ["pages", "database"],

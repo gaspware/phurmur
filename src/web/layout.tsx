@@ -1,7 +1,7 @@
 import type { Child } from 'hono/jsx'
 import type { PageKind } from '../blocks/layout.ts'
 import { renderArea, type View } from '../blocks/render.tsx'
-import { t } from '../core/i18n.ts'
+import { language, t } from '../core/i18n.ts'
 import { countNotices } from '../members/notices.ts'
 import { countNew, countReported } from '../messages/queries.ts'
 import { countOpen, FOREVER } from '../moderation/queries.ts'
@@ -40,7 +40,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
   const mode = admin ? 'auto' : (draft?.look ?? forum.themes.look).mode
 
   return (
-    <html lang="en">
+    <html lang={language()}>
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />

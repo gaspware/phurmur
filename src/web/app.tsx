@@ -8,6 +8,9 @@ import { bodyLimit } from 'hono/body-limit'
 import { csrf } from 'hono/csrf'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
+import { statisticsRoutes } from '../admin/statistics.tsx'
+import { apiRoutes } from '../rest/routes.ts'
+import { keyRoutes } from '../rest/keys.tsx'
 import { designRoutes } from '../admin/design.tsx'
 import { guideRoutes } from '../admin/guide.tsx'
 import { systemRoutes } from '../admin/system.tsx'
@@ -15,12 +18,12 @@ import { marketplaceRoutes } from '../admin/marketplace.tsx'
 import { adminRoutes } from '../admin/routes.tsx'
 import { writingAdminRoutes } from '../admin/writing.tsx'
 import type { Forum } from '../core/forum.ts'
-import { t } from '../core/i18n.ts'
+import { inLanguage, t, wantedLanguage } from '../core/i18n.ts'
 import { extensionRoutes } from '../extensions/routes.tsx'
 import { findingRoutes } from '../forum/finding.tsx'
 import { forumRoutes } from '../forum/routes.tsx'
 import { frameHosts } from '../forum/previews.ts'
-import { findSession, hasUsers } from '../members/queries.ts'
+import { findSession, hasUsers, type SessionUser } from '../members/queries.ts'
 import { noticeRoutes, unsubscribeRoute } from '../members/notice-routes.tsx'
 import { messageRoutes } from '../messages/routes.tsx'
 import { passwordsOn } from '../members/outside.ts'
@@ -124,6 +127,8 @@ export function createApp(forum: Forum, setupCode: string) {
   app.get('/sw.js', (c) => c.body(worker, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }))
 
   unsubscribeRoute(app, web)
+  // Also before the sessions: a program shows a key, and a cookie means nothing there.
+  apiRoutes(app, web)
   app.use(csrf({ origin: forum.config.origin }))
   const limit = (maxSize: number) => bodyLimit({
     maxSize,
@@ -152,8 +157,14 @@ export function createApp(forum: Forum, setupCode: string) {
     const token = web.cookie.get(c, 'session')
     const user = token ? await findSession(forum.sql, token) : null
     const { permissions } = forum
-    const groups = permissions.groupsOf(user?.groups ?? null)
     c.set('who', whoOf(permissions, user))
+    ready ||= await hasUsers(forum.sql)
+    // The setup speaks the language of whoever does it. Visitors get the forum's.
+    return inLanguage(ready ? user?.language : wantedLanguage(c.req.header('accept-language')), () => enter(c, next, user))
+  })
+  const enter = async (c: C, next: () => Promise<void>, user: SessionUser | null): Promise<Response | void> => {
+    const { permissions } = forum
+    const groups = permissions.groupsOf(user?.groups ?? null)
     // Here, so it also covers the forms of extensions.
     if (user?.suspended && c.req.method === 'POST' && !mayAlways.test(c.req.path)) {
       return web.message(c, 403, t('You are suspended'), t('You can read but not write for now.'))
@@ -172,13 +183,13 @@ export function createApp(forum: Forum, setupCode: string) {
         c.set('who', { user: null, isAdmin: false, can: (permission, section) => permissions.can(guests, permission, section) })
       }
     }
-    ready ||= await hasUsers(forum.sql)
     if (!ready && !['/setup', '/setup/restore', '/setup/restore-file'].includes(c.req.path)) return c.redirect('/setup')
     await next()
-  })
+  }
 
   setupRoutes(app, web, setupCode)
   memberRoutes(app, web)
+  keyRoutes(app, web)
   messageRoutes(app, web)
   moderationRoutes(app, web)
   noticeRoutes(app, web)
@@ -189,6 +200,7 @@ export function createApp(forum: Forum, setupCode: string) {
   adminRoutes(app, web)
   writingAdminRoutes(app, web)
   designRoutes(app, web)
+  statisticsRoutes(app, web)
   marketplaceRoutes(app, web)
   systemRoutes(app, web)
   guideRoutes(app, web)

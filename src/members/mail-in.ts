@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto'
 import PostalMime, { type Email } from 'postal-mime'
 import { sameSecret } from '../core/crypto.ts'
 import type { Forum } from '../core/forum.ts'
-import { t } from '../core/i18n.ts'
+import { everyLanguage, inLanguage, t } from '../core/i18n.ts'
 import { createLimiter } from '../core/limit.ts'
 import { readMailbox } from '../core/pop3.ts'
 import type { Settings } from '../core/settings.ts'
 import { mayReply, visibleTopic } from '../forum/access.ts'
 import { checkWritten } from '../moderation/check.ts'
-import { findAccount } from './queries.ts'
+import { findAccount, type Account } from './queries.ts'
 
 // Answering a notification by email. Each one has its own address to answer to, which says who it was sent to and about which
 // topic, and can't be made up. The sender also has to be the member, because people forward emails with that address in them.
@@ -37,11 +37,14 @@ export function readReplyAddress(forum: Forum, address: string): { userId: strin
 
 /** In every notification, so what people quote below their answer can be cut off. Mail programs keep a line like this. */
 export const cutLine = () => `-- ${t('Write your reply above this line')} --`
+/** Whatever language the email was in, because the member may have chosen another one since. */
+const cutLines = () => everyLanguage('Write your reply above this line').map((x) => `-- ${x} --`)
 
 /** What someone wrote, without the email they answered and their signature. */
 export function ownWords(text: string): string {
   const lines = text.replace(/\r\n?/g, '\n').replaceAll('\u00a0', ' ').split('\n')
-  const marker = lines.findIndex((x) => x.includes(cutLine()))
+  const cuts = cutLines()
+  const marker = lines.findIndex((x) => cuts.some((cut) => x.includes(cut)))
   if (marker >= 0) lines.splice(marker)
   const signature = lines.findIndex((x) => x === '-- ' || x === '--')
   if (signature >= 0) lines.splice(signature)
@@ -98,6 +101,10 @@ export class MailIn {
     if (!about || !member?.confirmed || member.email.toLowerCase() !== email.from?.address?.toLowerCase()) return
     const id = createHash('sha256').update(email.messageId ? `${member.id} ${email.messageId}` : raw).digest()
     if (!(await sql`INSERT INTO mail_received (id) VALUES (${id}) ON CONFLICT DO NOTHING`).count) return
+    await inLanguage(member.language, () => this.#take(about, email, member))
+  }
+
+  async #take(about: { userId: string; topicId: string }, email: Email, member: Account) {
     const problem = await this.#post(about, email).catch((err) => {
       this.forum.report('mail-in', err)
       return t('Something went wrong. Try again in a moment.')

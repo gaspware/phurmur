@@ -1,6 +1,6 @@
 import { raw } from 'hono/html'
 import { areaNames, areas, ownAreas, pageNames, readLayout, type Layout, type PageKind } from '../blocks/layout.ts'
-import { t } from '../core/i18n.ts'
+import { isLanguage, languageNames, t } from '../core/i18n.ts'
 import { formatLinks, parseLinks } from '../core/settings.ts'
 import { findPage, listPages, type OwnPage } from '../forum/pages.ts'
 import { findTopics, listSections, slugify, topicPath } from '../forum/queries.ts'
@@ -42,6 +42,8 @@ export function designRoutes(app: App, web: Web) {
     return show(c, t('Forum'), (
       <form method="post" class="stack">
         <Field name="name" label={t('Forum name')} value={v?.name ?? s.name} required maxlength={60} />
+        <Select name="language" label={t('Language')} value={v?.language ?? s.language} options={languageNames()}
+          help={t('What visitors see. Members can choose another one for themselves.')} />
         <Select name="logo" label={t('Logo')} value={v?.logo ?? s.logo} options={[['', t('None')], ...all.map((i): [string, string] => [i.file, i.name])]}
           help={t('Upload it under Images first.')} />
         <Select name="icon" label={t('Icon')} value={v?.icon ?? s.icon} options={[['', t('The one of Phurmur')], ...all.map((i): [string, string] => [i.file, i.name])]}
@@ -54,7 +56,7 @@ export function designRoutes(app: App, web: Web) {
   }
   app.get('/admin', (c) => forumPage(c))
   app.post('/admin', async (c) => {
-    const v = (await web.form(c)).values('name', 'logo', 'icon', 'headerLinks', 'footerLinks')
+    const v = (await web.form(c)).values('name', 'language', 'logo', 'icon', 'headerLinks', 'footerLinks')
     const header = parseLinks(v.headerLinks)
     const footer = parseLinks(v.footerLinks)
     if (!v.name || v.name.length > 60) return forumPage(c, v, t('Give the forum a name of at most 60 characters.'))
@@ -62,7 +64,7 @@ export function designRoutes(app: App, web: Web) {
     if ([v.logo, v.icon].some((x) => x && !known.some((i) => i.file === x))) return forumPage(c, v, t('That image is gone. Choose another one.'))
     if ('error' in header) return forumPage(c, v, t('This header link doesn’t look right: {line}', { line: header.error }))
     if ('error' in footer) return forumPage(c, v, t('This footer link doesn’t look right: {line}', { line: footer.error }))
-    await forum.settings.save(sql, { name: v.name, logo: v.logo, icon: v.icon, headerLinks: header.links, footerLinks: footer.links })
+    await forum.settings.save(sql, { name: v.name, ...(isLanguage(v.language) ? { language: v.language } : {}), logo: v.logo, icon: v.icon, headerLinks: header.links, footerLinks: footer.links })
     return saved(c, '/admin')
   })
 
@@ -375,7 +377,7 @@ export function designRoutes(app: App, web: Web) {
             <li>
               <div>
                 <h2>{theme.name} {active && <span class="tag">{t('In use')}</span>}</h2>
-                <p>{theme.description}</p>
+                <p>{t(theme.description)}</p>
                 <FromMarket kind="theme" id={theme.id} x={x} />
                 {!active && (
                   <div class="row">
