@@ -22,7 +22,7 @@ export class BlockTypes {
   /** Everything the editor needs to know, by block type. */
   describe = () => Object.fromEntries([
     ...[...this.#core.values()].map((b) => [b.slug, b] as const),
-    ...[...this.forum.ext.blocks].map(([type, { def }]) => [type, { category: t('Extensions'), ...def }] as const),
+    ...[...this.forum.ext.blocks].map(([type, { def }]) => [type, { ...def, category: def.category ?? t('Extensions') }] as const),
   ].map(([type, b]) => [type, {
     name: b.name, category: b.category, description: b.description ?? '',
     fields: b.schema?.fields ?? [], slots: b.schema?.slots ?? [], variants: this.variants(type),

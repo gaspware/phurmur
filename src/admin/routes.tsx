@@ -13,6 +13,7 @@ import { log } from '../moderation/queries.ts'
 import { callbackUrl, findIssuer, outsideReady } from '../members/outside.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
+import { version } from '../web/version.ts'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import { FromMarket, MarketLink } from './marketplace.tsx'
 import { MAIL_IN, MailFields, MailInFields, saveMail, saveMailIn } from './mail.tsx'
@@ -119,7 +120,8 @@ export function adminRoutes(app: App, web: Web) {
   const sectionsPage = async (c: C, v: Record<string, string> = {}, problem?: string) => {
     const all = await listSections(sql)
     const Row = ({ s, at, of }: { s: SectionSummary; at: number; of: number }) => (
-      <li class={s.parentId ? 'inside' : undefined}>
+      <li class={s.parentId ? 'inside' : undefined} data-drag="" data-id={s.id} data-parent={s.parentId ?? ''} data-name={s.name}>
+        <span class="grip" aria-hidden="true"></span>
         <SectionIcon section={s} />
         <div class="what"><a href={`/admin/sections/${s.id}`}>{s.name}</a></div>
         <form method="post" action={`/admin/sections/${s.id}/order`} class="row">
@@ -131,6 +133,8 @@ export function adminRoutes(app: App, web: Web) {
     return show(c, t('Sections'), (
       <>
         <p>{t('How they are listed is under')} <a href="/admin/look">{t('Look')}</a>.</p>
+        <p id="sections-help" hidden>{t('Drag a section to move it. Drop it on another one to put it inside.')}</p>
+        <div id="sections">
         <ul class="list order">
           {all.filter((s) => !s.parentId).map((s, i, mains) => (
             <>
@@ -139,6 +143,11 @@ export function adminRoutes(app: App, web: Web) {
             </>
           ))}
         </ul>
+        </div>
+        <p id="sections-status" role="status" data-undo={t('Undo')} data-failed={t('That didn’t work. Reload the page and try again.')} data-moved={t('{name} is moved.')}
+          data-inside={t('{name} is now inside {parent}. Permissions set to Default follow that section, also who can see it.')}
+          data-main={t('{name} is now a main section. Permissions set to Default follow Groups, also who can see it.')}></p>
+        <script type="module" src={`/sections.js?v=${version}`}></script>
         <h2>{t('New section')}</h2>
         <form method="post" class="stack"><SectionFields v={v} sections={all} /><button>{t('Add section')}</button></form>
       </>
@@ -158,19 +167,38 @@ export function adminRoutes(app: App, web: Web) {
 
   app.post(`/admin/sections/:id${ID}/order`, async (c) => {
     const id = c.req.param('id')
-    const up = (await web.form(c)).get('way') === 'up'
-    await sql.begin(async (tx) => {
+    const f = await web.form(c)
+    const problem = await sql.begin(async (tx) => {
+      // One at a time, so two admins moving things don't mix up the numbers.
+      await tx`SELECT id FROM sections ORDER BY id FOR UPDATE`
       const all = await listSections(tx)
-      const parent = all.find((s) => s.id === id)?.parentId
-      const beside = all.filter((s) => s.parentId === parent).map((s) => s.id)
-      const at = beside.indexOf(id)
-      const to = at + (up ? -1 : 1)
-      if (at < 0 || to < 0 || to >= beside.length) return
-      ;[beside[at], beside[to]] = [beside[to]!, beside[at]!]
+      const section = all.find((s) => s.id === id)
+      if (!section) return t('That section is gone.')
+      const inside = (parent: string | null) => all.filter((s) => s.parentId === parent).map((s) => s.id)
+      let beside = inside(section.parentId)
+      if (f.has('way')) {
+        // One step, with the buttons.
+        const at = beside.indexOf(id)
+        const to = at + (f.get('way') === 'up' ? -1 : 1)
+        if (to < 0 || to >= beside.length) return
+        ;[beside[at], beside[to]] = [beside[to]!, beside[at]!]
+      } else {
+        // Anywhere, by dragging: inside a section or none, before another one there or last.
+        const parent = f.get('parent') || null
+        const before = f.get('before')
+        if (parent && !all.some((s) => s.id === parent && !s.parentId && s.id !== id)) return t('That section can’t hold others.')
+        if (parent && inside(id).length) return t('This section holds others, so it can’t be inside one.')
+        beside = inside(parent).filter((x) => x !== id)
+        const at = before ? beside.indexOf(before) : beside.length
+        if (at < 0) return t('The sections have changed in the meantime. Try again.')
+        beside.splice(at, 0, id)
+        await tx`UPDATE sections SET parent_id = ${parent} WHERE id = ${id}`
+      }
       // Main sections and those inside them are sorted apart, so their numbers may overlap.
       await tx`UPDATE sections s SET position = o.n FROM unnest(${beside}::bigint[]) WITH ORDINALITY o (id, n) WHERE o.id = s.id`
     })
     await permissions.load(sql)
+    if (problem) return sectionsPage(c, {}, problem)
     return c.redirect('/admin/sections', 303)
   })
 

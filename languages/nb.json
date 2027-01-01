@@ -1167,5 +1167,13 @@
   "“{block}” needs an extension that isn’t on.": "«{block}» trenger en utvidelse som ikke er på.",
   "“{id}” comes with Phurmur and can’t be replaced": "«{id}» følger med Phurmur og kan ikke erstattes",
   "The theme Phurmur starts with. Change its colours, fonts and blocks to make it yours.": "Temaet Phurmur starter med. Endre fargene, skriftene og blokkene for å gjøre det til ditt.",
-  "From extensions": "Fra utvidelser"
+  "From extensions": "Fra utvidelser",
+  "Move up": "Flytt opp",
+  "Move down": "Flytt ned",
+  "Drag a section to move it. Drop it on another one to put it inside.": "Dra en kategori for å flytte den. Slipp den på en annen for å legge den inni.",
+  "{name} is moved.": "{name} er flyttet.",
+  "{name} is now inside {parent}. Permissions set to Default follow that section, also who can see it.": "{name} ligger nå i {parent}. Tillatelser som står på Standard følger den kategorien, også hvem som kan se den.",
+  "{name} is now a main section. Permissions set to Default follow Groups, also who can see it.": "{name} er nå en hovedkategori. Tillatelser som står på Standard følger Grupper, også hvem som kan se den.",
+  "That section is gone.": "Den kategorien finnes ikke lenger.",
+  "The sections have changed in the meantime. Try again.": "Kategoriene er endret i mellomtiden. Prøv igjen."
 }

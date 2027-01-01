@@ -205,6 +205,9 @@ test('blocks', async () => {
   assert.match(text, /b-demo-box v-tone-loud"><i>9homebo<\/i><div class="block b-heading[^>]*><h2>In &lt;it&gt;<\/h2><\/div><p><em>md<\/em>/)
   assert.match(text, /&lt;u&gt;/)
   assert.ok(f.errors.some((e) => e.includes('demo: bad block')))
+  // The layout editor sorts blocks by category, also those that don't name one.
+  const shown = JSON.parse((await f.admin.get('/admin/layout/home')).text.match(/id="data">(.*?)<\/script>/s)![1]!)
+  assert.equal(shown.types['demo-plain'].category, 'Extensions')
   await turn('demo', 'off')
   assert.equal((await bo.get('/')).status, 200)
   await turn('demo', 'on')

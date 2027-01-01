@@ -85,7 +85,7 @@ export function createApp(forum: Forum, setupCode: string) {
     return c.body(data as Uint8Array<ArrayBuffer>, 200, { 'Content-Type': type, 'Cache-Control': cache })
   }
   const file = (path: string | null) => (path ? readFileAsync(path).catch(() => null) : null)
-  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js', 'page.js', 'write.js', 'passkey.js', 'live.js', 'push.js', 'editor.js']) {
+  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'drag.js', 'sections.js', 'links.js', 'look-editor.js', 'preview.js', 'page.js', 'write.js', 'passkey.js', 'live.js', 'push.js', 'editor.js']) {
     const data = new TextEncoder().encode(asset(name))
     const small = gzipSync(data)
     app.get(`/${name}`, (c) => {

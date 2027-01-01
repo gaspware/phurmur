@@ -49,11 +49,28 @@ legend { padding: 0 .3rem; font-weight: 600; }
 .item-name { flex: 1; min-width: 0; padding: .5rem .7rem; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon { width: 2.2rem; height: 2.2rem; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .empty { padding: .2rem .4rem; }
-.drop { height: .25rem; background: var(--ph-link); border-radius: .2rem; }
+/* Dragging, see public/drag.js */
+[data-drag] { user-select: none; }
+.grip { display: none; flex: none; width: 1.9rem; height: 2.2rem; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--ph-quiet) 1.4px, transparent 1.7px) center / .4rem .4rem space; background-clip: content-box; padding: .5rem .55rem; }
+.can-drag .grip, .item-row .grip { display: block; }
+.can-drag [data-drag] { cursor: grab; }
+.dragging, .dragging * { cursor: grabbing !important; }
+.lifted { opacity: .35; }
+.ghost { position: fixed !important; z-index: 20; top: 0; left: 0; margin: 0 !important; pointer-events: none; background: var(--ph-panel) !important; border: 1px solid var(--ph-link) !important; border-radius: .35rem; box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .25); }
+.drop-line { position: fixed; z-index: 21; top: -2px; left: 0; height: 4px; background: var(--ph-link); border-radius: 2px; pointer-events: none; }
+.drop-into { outline: 2px solid var(--ph-link); outline-offset: -2px; background: color-mix(in srgb, var(--ph-link) 12%, var(--ph-panel)); }
+#sections-status:empty { display: none; }
+.links .link-fields { flex: 1; display: flex; flex-wrap: wrap; gap: .35rem; padding-block: .4rem; min-width: 0; }
+.stack .links input { flex: 1 1 9rem; width: auto; min-width: 0; padding: .4rem .6rem; }
+.stack .links .icon { margin: 0; padding: 0; color: inherit; background: none; border: 0; }
+.stack .label { font-weight: 600; margin: .6rem 0 0; }
+.links:empty { display: none; }
 .slot { padding: 0 .6rem .6rem; }
 .slot .area-list { margin-top: .3rem; font-size: .95rem; }
 .settings { padding: .2rem .8rem .9rem; border-top: 1px solid var(--ph-line); }
 .settings .row { margin-top: .7rem; }
+/* Keeps the lists close, so a block can be dragged to them. */
+.palette { max-height: 19rem; overflow-y: auto; overscroll-behavior: contain; }
 .palette fieldset { display: flex; flex-wrap: wrap; gap: .4rem; }
 .palette button { padding: .35rem .7rem; font: inherit; font-size: .92rem; color: inherit; background: var(--ph-panel); border: 1px solid var(--ph-quiet); border-radius: .35rem; cursor: pointer; }
 .palette button:hover { border-color: var(--ph-link); }
@@ -70,7 +87,9 @@ legend { padding: 0 .3rem; font-weight: 600; }
 .order > li { padding-block: .45rem; }
 .order .inside { padding-left: 3.2rem; }
 .order .section-icon { width: 1.9rem; height: 1.9rem; font-size: 1rem; }
-.order .row { gap: 0; }
+.order .row { gap: 0; flex-wrap: nowrap; }
+.order > li { flex-wrap: nowrap; gap: .8rem; }
+.order > li > .what { flex: 1 1 0; }
 .preview .row select { width: auto; }
 .list form.row input[name=name] { padding: .5rem .7rem; font: inherit; color: inherit; background: var(--ph-panel); border: 1px solid var(--ph-quiet); border-radius: var(--small-radius); min-width: 0; }
 

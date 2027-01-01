@@ -20,7 +20,8 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 14. **0.14 Growing** (done): trust levels that give members more rights by themselves, statistics for admins, an API for other programs, and more languages.
 15. **0.15 Official extensions** (done), each in its own repository: badges (`phurmur-badges`), voting on answers and suggestions (`phurmur-voting`), articles (`phurmur-articles`), and assigning topics to moderators (`phurmur-assign`). What they needed that the extension API lacked was added to it, so they also test it before it is fixed.
 16. **0.16 Ready to be fixed** (done): a second security review of everything since 0.8, and a test that holds on to what extensions and themes are built on.
-17. **1.0.0**: the extension API and theme format are fixed.
+17. **0.17 Drag and drop in the admin pages** (done): sections, also into and out of each other, blocks in the layout, and the links in the header and footer. With a mouse or a finger, and with the buttons as before.
+18. **1.0.0**: the extension API and theme format are fixed.
 
 As extensions in their own repositories, and not needed for 1.0.0: live chat, wiki posts, AI summaries and translation, calendar, media gallery, clubs.
 
@@ -72,6 +73,7 @@ Later: paid extensions, import from other forum software.
 - **The API does what the member could do.** It uses the same checks as the pages, leaves out private messages and the admin pages, and only reads unless the key says otherwise. Making keys is for moderators until an admin allows more.
 - **English is the key of every text**, so a language is one file and a missing text shows in English. Emails and notifications are in the language of who gets them. What is stored for everyone, such as why a post waits, is in the language of the forum.
 - **What extensions can do comes from what real ones needed.** The places in lists, beside names and under sections, the links in the menus and the questions about who may do what were added for the official extensions, and nothing was added that none of them uses.
+- **Dragging is an addition.** Everything that can be dragged also has buttons, which work with the keyboard. It uses pointer events, because the browser's own drag and drop doesn't work with fingers. Moving a section into or out of another changes who can see it when its permissions are Default, so the page says so and offers to undo it.
 - **Votes only go up.** An answer that is wrong needs a reply that says why, and a vote against someone rarely helps.
 - **Updates are never installed by themselves.** The admin is told and presses the button, because an extension is trusted code.
 - **Updates only come from where the package came from.** Another marketplace, or a file, can hold something else under the same id.

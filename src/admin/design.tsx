@@ -34,6 +34,11 @@ export function designRoutes(app: App, web: Web) {
     <script type="application/json" id="data">{raw(JSON.stringify(value).replaceAll('<', '\\u003c'))}</script>
   )
 
+  /** What public/links.js says, for one list of links. */
+  const linkTexts = (name: string) => JSON.stringify({
+    name, label: t('Text'), url: t('Address'), add: t('Add link'), up: t('Move up'), down: t('Move down'), remove: t('Remove'),
+  })
+
   // The forum itself
 
   const forumPage = async (c: C, v?: Record<string, string>, problem?: string) => {
@@ -48,9 +53,10 @@ export function designRoutes(app: App, web: Web) {
           help={t('Upload it under Images first.')} />
         <Select name="icon" label={t('Icon')} value={v?.icon ?? s.icon} options={[['', t('The one of Phurmur')], ...all.map((i): [string, string] => [i.file, i.name])]}
           help={t('Shown in tabs, in notifications and on home screens. A square PNG of 512 pixels works everywhere.')} />
-        <Field name="headerLinks" label={t('Header links, one per line')} rows={4} value={v?.headerLinks ?? formatLinks(s.headerLinks)} placeholder="Website | https://example.com" />
-        <Field name="footerLinks" label={t('Footer links, one per line')} rows={4} value={v?.footerLinks ?? formatLinks(s.footerLinks)} placeholder="Privacy | https://example.com/privacy" />
+        <div data-links={linkTexts(t('Header links'))}><Field name="headerLinks" label={t('Header links, one per line')} rows={4} value={v?.headerLinks ?? formatLinks(s.headerLinks)} placeholder="Website | https://example.com" /></div>
+        <div data-links={linkTexts(t('Footer links'))}><Field name="footerLinks" label={t('Footer links, one per line')} rows={4} value={v?.footerLinks ?? formatLinks(s.footerLinks)} placeholder="Privacy | https://example.com/privacy" /></div>
         <button>{t('Save')}</button>
+        <script type="module" src={`/links.js?v=${version}`}></script>
       </form>
     ), problem)
   }
