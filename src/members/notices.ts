@@ -23,8 +23,8 @@ export const countNotices = async (db: Db, userId: string, sections: string[]) =
   SELECT count(*)::int AS n FROM ${joined(db)} WHERE n.user_id = ${userId} AND n.seen_at IS NULL AND ${visible(db, sections)}`)[0]!.n
 export const markNotices = (db: Db, userId: string, id?: string) => db`
   UPDATE notifications SET seen_at = now() WHERE user_id = ${userId} AND seen_at IS NULL ${id ? db`AND id = ${id}` : db``}`
-export const findNotice = async (db: Db, userId: string, id: string) => (await db<Notice[]>`
-  SELECT ${columns(db)} FROM ${joined(db)} WHERE n.user_id = ${userId} AND n.id = ${id}`)[0] ?? null
+export const findNotice = async (db: Db, userId: string, id: string, sections: string[]) => (await db<Notice[]>`
+  SELECT ${columns(db)} FROM ${joined(db)} WHERE n.user_id = ${userId} AND n.id = ${id} AND ${visible(db, sections)}`)[0] ?? null
 
 export const noticePath = (n: Notice) => (n.topicId && n.title !== null ? postPath({ id: n.topicId, title: n.title }, n.number ?? 1) : n.path ?? '/')
 export function noticeText(n: Notice): string {

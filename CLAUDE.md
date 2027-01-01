@@ -7,6 +7,8 @@ Self-hosted community platform: TypeScript, Hono, PostgreSQL. The build order an
 - `src/extensions/api.ts` is a promise to extension authors. Every addition needs a line in docs/EXTENSIONS.md (a test checks). Until 1.0.0 it may change; afterwards only by raising `API_VERSION`.
 - Block types, their fields and the `--ph-` style tokens are part of the theme format. A new one needs a line in docs/THEMES.md (a test checks).
 - `src/marketplace/` installs from a marketplace. What it expects is in docs/MARKETPLACE.md. Everything it receives is checked in `listing.ts`.
+- `src/backup/` makes and restores backups. It copies every table in `public` and `ext_…` by itself, so a new table needs nothing. A new folder in `DATA_DIR` has to be added to `PARTS`.
+- What the forum keeps about a member belongs in `src/members/data.ts`, both in the download and when an account is deleted.
 - Prefer building optional features as extensions in `extensions/`. If the API can't do it, extend the API.
 - Never edit a migration that has been released. Add the next number.
 - Check `can('section.view', id)` wherever topics or sections are shown, and answer "not found" when it fails.

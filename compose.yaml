@@ -2,14 +2,18 @@ services:
   phurmur:
     build: .
     restart: unless-stopped
+    # It runs as an ordinary user and needs no special rights.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       BASE_URL: ${BASE_URL:?Set BASE_URL in .env}
       DATABASE_URL: postgres://phurmur:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/phurmur
       PORT: "3000"
       TRUST_PROXY: ${TRUST_PROXY:-false}
       SAFE_MODE: ${SAFE_MODE:-false}
+      SKIP_BACKUP: ${SKIP_BACKUP:-false}
     volumes:
-      # Images, themes, extensions, and the key for stored passwords. Back it up with the database.
+      # Images, themes, extensions, backups, and the key for stored passwords.
       - data:/data
     ports:
       # Only this machine. Put a reverse proxy with HTTPS in front.

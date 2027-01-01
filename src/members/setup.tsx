@@ -1,3 +1,5 @@
+import { restarting, restartSoon } from '../admin/system.tsx'
+import { receiveFile } from '../backup/receive.ts'
 import { sameSecret } from '../core/crypto.ts'
 import { t } from '../core/i18n.ts'
 import type { App, C, Web } from '../web/context.tsx'
@@ -20,8 +22,61 @@ export function setupRoutes(app: App, web: Web, setupCode: string) {
         <Field name="password" label={t('Password (at least 12 characters)')} type="password" required minlength={12} maxlength={200} autocomplete="new-password" />
         <button>{t('Create forum')}</button>
       </form>
+      <p><a href="/setup/restore">{t('Or restore a backup of a forum you already have')}</a></p>
     </>
   ), problem ? 400 : 200)
+
+  // Moving a forum to a new server
+
+  const restorePage = (c: C, problem?: string) => web.page(c, t('Restore a backup'), (
+    <>
+      <h1>{t('Restore a backup')}</h1>
+      <p>{t('Brings back a forum from a backup, with its members and settings. Afterwards you sign in with the account you had there.')}</p>
+      <Problem text={problem} />
+      <form method="post" enctype="multipart/form-data" class="stack">
+        <Field name="code" label={t('Setup code')} required autocomplete="off" />
+        <label for="file">{t('File that ends with .tar.gz')}</label>
+        <input id="file" name="file" type="file" accept=".gz" required />
+        <button>{t('Restore')}</button>
+      </form>
+      <h2>{t('A large backup')}</h2>
+      <p>{t('Copy the file to the folder “backups” in the data folder on the server, and type its name here.')}</p>
+      <form method="post" action="/setup/restore-file" class="stack">
+        <Field name="code" label={t('Setup code')} required autocomplete="off" />
+        <Field name="name" label={t('File name')} required placeholder="phurmur-….tar.gz" />
+        <button>{t('Restore this file')}</button>
+      </form>
+    </>
+  ), problem ? 400 : 200)
+  app.get('/setup/restore', async (c) => ((await hasUsers(forum.sql)) ? web.notFound(c) : restorePage(c)))
+  app.post('/setup/restore', async (c) => {
+    if (await hasUsers(forum.sql)) return web.notFound(c)
+    if (!web.limits.signIn.take(web.address(c))) return web.tooMany(c)
+    try {
+      // The code comes before the file, so nobody else can fill the disk.
+      const got = await receiveFile(c.req.raw, forum.config.backupDir, ({ code }) => (
+        sameSecret(code ?? '', setupCode) ? undefined : t('The setup code is wrong. Use the newest one in the log.')))
+      if ('problem' in got) return restorePage(c, got.problem)
+      await forum.backups.plan(got.file)
+    } catch (err) {
+      return restorePage(c, err instanceof Error ? err.message : String(err))
+    }
+    restartSoon(web)
+    return restarting(web, c)
+  })
+  app.post('/setup/restore-file', async (c) => {
+    if (await hasUsers(forum.sql)) return web.notFound(c)
+    if (!web.limits.signIn.take(web.address(c))) return web.tooMany(c)
+    const f = await web.form(c)
+    if (!sameSecret(f.get('code'), setupCode)) return restorePage(c, t('The setup code is wrong. Use the newest one in the log.'))
+    try {
+      await forum.backups.plan(f.get('name'))
+    } catch (err) {
+      return restorePage(c, err instanceof Error ? err.message : String(err))
+    }
+    restartSoon(web)
+    return restarting(web, c)
+  })
 
   app.get('/setup', async (c) => ((await hasUsers(forum.sql)) ? web.notFound(c) : show(c)))
   app.post('/setup', async (c) => {
@@ -37,7 +92,7 @@ export function setupRoutes(app: App, web: Web, setupCode: string) {
     const id = await forum.setUp({ ...v, password })
     if (!id) return web.notFound(c)
     await web.startSession(c, id)
-    return c.redirect('/admin', 303)
+    return c.redirect('/admin/guide', 303)
   })
 }
 

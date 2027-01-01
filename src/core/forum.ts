@@ -3,11 +3,12 @@ import { fileURLToPath } from 'node:url'
 import { BlockTypes } from '../blocks/registry.ts'
 import type { Config } from '../config.ts'
 import { connect, type Db, type Sql } from '../db/client.ts'
-import { migrate } from '../db/migrate.ts'
+import { migrate, needsUpdate } from '../db/migrate.ts'
 import { ExtensionHost } from '../extensions/host.ts'
 import * as q from '../forum/queries.ts'
 import { cleanUp, createUser, findMember } from '../members/queries.ts'
 import { Notices } from '../members/notices.ts'
+import { Backups } from '../backup/backups.ts'
 import { Marketplace } from '../marketplace/marketplace.ts'
 import { openVault, type Vault } from './crypto.ts'
 import { t } from './i18n.ts'
@@ -16,7 +17,9 @@ import { Jobs, type JobHandler } from './jobs.ts'
 import { sendMail, type Mail } from './mail.ts'
 import { Permissions } from './permissions.ts'
 import { SettingsStore } from './settings.ts'
+import { Updates } from './updates.ts'
 import { Uploads } from './uploads.ts'
+import { version } from '../web/version.ts'
 import { Themes } from '../themes/store.ts'
 
 /** Everything the web pages, jobs and extensions share. One per process. */
@@ -31,6 +34,10 @@ export class Forum {
   readonly themes: Themes
   readonly blocks: BlockTypes
   readonly marketplace: Marketplace
+  readonly backups: Backups
+  readonly updates: Updates
+  /** Ends the program, so what runs it starts it again. Set by main.ts. */
+  restart: () => void = () => {}
 
   private constructor(readonly config: Config, readonly sql: Sql, readonly vault: Vault) {
     this.settings = new SettingsStore(vault)
@@ -42,6 +49,8 @@ export class Forum {
     this.themes = new Themes(this)
     this.blocks = new BlockTypes(this)
     this.marketplace = new Marketplace(this)
+    this.backups = new Backups(config)
+    this.updates = new Updates(this)
     const own: Record<string, JobHandler> = {
       mail: (mail: Mail) => sendMail(this.settings.all, mail),
       notices: (data) => this.notices.mail(data),
@@ -50,21 +59,36 @@ export class Forum {
     this.jobs.schedules = () => [{ name: 'clean-up', minutes: 60, run: async () => {
       await cleanUp(sql)
       await this.uploads.cleanUp()
-    } }, { name: 'marketplace', minutes: 24 * 60, run: () => this.marketplace.check() }, ...this.ext.schedules()]
+    } }, { name: 'marketplace', minutes: 24 * 60, run: () => this.marketplace.check() },
+    ...(this.settings.all.checkVersion ? [{ name: 'version', minutes: 24 * 60, run: () => this.updates.check() }] : []),
+    ...(this.settings.all.dailyBackup ? [{ name: 'backup', minutes: 24 * 60, run: () => this.dailyBackup() }] : []), ...this.ext.schedules()]
   }
 
   /** Updates the database and loads everything. Call jobs.start() when the forum should also do background work. */
   static async open(config: Config): Promise<Forum> {
-    const vault = await openVault(config.dataDir)
     const sql = connect(config.databaseUrl)
     try {
-      const applied = await migrate(sql, fileURLToPath(new URL('../../migrations', import.meta.url)))
+      const backups = new Backups(config)
+      // First, because it also brings the key that the vault opens with.
+      const restored = await backups.finishRestore(sql)
+      const vault = await openVault(config.dataDir)
+      const migrations = fileURLToPath(new URL('../../migrations', import.meta.url))
+      if (!config.skipBackup && (await needsUpdate(sql, migrations))) {
+        const [last] = await sql<{ value: string }[]>`SELECT value FROM settings WHERE key = 'lastVersion'`
+        const file = await backups.create(sql, 'upgrade', last?.value || 'older').catch((err) => {
+          throw new Error(`The backup before the upgrade failed, so nothing was changed. ${err instanceof Error ? err.message : err} Set SKIP_BACKUP=true to upgrade without one.`, { cause: err })
+        })
+        console.log(`Backup before the upgrade: ${file}`)
+      }
+      const applied = await migrate(sql, migrations)
       if (applied.length) console.log(`Database updated: ${applied.join(', ')}`)
       const forum = new Forum(config, sql, vault)
       await forum.settings.load(sql)
       await forum.permissions.load(sql)
       await forum.themes.load()
       await forum.ext.start()
+      if (forum.settings.all.lastVersion !== version) await forum.settings.save(sql, { lastVersion: version })
+      if (restored) await forum.#tellRestored(restored)
       return forum
     } catch (err) {
       await sql.end({ timeout: 1 })
@@ -77,6 +101,26 @@ export class Forum {
     await this.ext.stop()
     await this.sql.end({ timeout: 5 })
   }
+
+  async #tellRestored({ file, problems, failed }: { file: string; problems: string[]; failed: boolean }) {
+    for (const problem of problems) this.report('restore', new Error(problem))
+    console.log(failed ? `Restoring ${file} failed. Nothing was changed.` : `Restored ${file}`)
+    await this.tellAdmins(failed ? t('The backup was not restored, and nothing was changed: {reason}', { reason: problems[0]! })
+      : problems.length ? t('The backup is restored, except: {problems}', { problems: problems.join('. ') }) : t('The backup is restored'), '/admin/system')
+  }
+
+  async dailyBackup() {
+    try {
+      await this.backups.create(this.sql, 'daily')
+    } catch (err) {
+      await this.tellAdmins(t('Today’s backup failed: {reason}', { reason: err instanceof Error ? err.message : String(err) }), '/admin/system')
+      throw err
+    }
+  }
+
+  tellAdmins = (text: string, path: string) => this.sql`
+    INSERT INTO notifications (user_id, kind, text, path)
+    SELECT ug.user_id, 'extension', ${text.slice(0, 300)}, ${path} FROM user_groups ug JOIN groups g ON g.id = ug.group_id WHERE g.system = 'admins'`
 
   log(source: string, message: string) {
     return this.sql`INSERT INTO log (source, message) VALUES (${source}, ${message.slice(0, 2000)})`.catch(console.error)
@@ -136,7 +180,7 @@ export class Forum {
       return id
     })
     if (!id) return null
-    await this.settings.save(this.sql, { name: input.name })
+    await this.settings.save(this.sql, { name: input.name, guideDone: false })
     await this.permissions.load(this.sql)
     return id
   }

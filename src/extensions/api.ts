@@ -102,6 +102,11 @@ export type ExtensionApi = {
   postHtml: (change: (html: string, post: Post) => Awaitable<string>) => void
   /** Looks at a topic or reply before it is saved. postId is null for a new one, and set for an edit. Return a message to refuse it, or { hold } to let a moderator decide. */
   checkPost: (check: (post: { memberId: string; sectionId: string; title: string | null; body: string; postId: string | null }) => Awaitable<CheckResult>) => void
+  /**
+   * For what the extension keeps about members. export is added to the file a member can download. remove runs
+   * after an account is deleted; rows that refer to public.users with ON DELETE CASCADE are gone by then.
+   */
+  memberData: (def: { export?: (member: Member) => unknown; remove?: (member: Member) => unknown }) => void
   permission: (def: { id: string; label: string; scope?: 'forum' | 'section'; defaults?: ('guests' | 'members' | 'moderators')[] }) => void
 
   /** Needs "pages". Addresses are /x/<extension id>/<path>, and :name matches one part. */

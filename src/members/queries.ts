@@ -4,7 +4,9 @@ import type { Member } from '../extensions/api.ts'
 
 export const SESSION_DAYS = 30
 /** Letters and numbers of any language, - and _. */
-export const validUsername = (name: string) => /^[\p{L}\p{N}_-]{2,30}$/u.test(name)
+const alphabets = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u]
+/** Letters from two alphabets, or unusual forms of ordinary ones, can look just like someone else's name. */
+export const validUsername = (name: string) => /^[\p{L}\p{N}_-]{2,30}$/u.test(name) && name === name.normalize('NFKC') && alphabets.filter((a) => a.test(name)).length < 2
 export const validEmail = (email: string) => email.length <= 254 && /^[^\s@<>"]+@[^\s@<>"]+$/.test(email)
 export const validPassword = (password: string) => password.length >= 12 && password.length <= 200
 

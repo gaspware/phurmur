@@ -11,9 +11,10 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 5. **0.5 Moderation** (done): approval of first posts, reports, hide, move, merge, lock, pin, warnings, suspensions, log, spam limits.
 6. **0.6 Everyday use** (done): editing, quotes, mentions, images and avatars, drafts, search, unread markers, notifications, RSS.
 7. **0.7 Included extensions** (done): reactions, polls, and finding, installing and updating extensions and themes from a marketplace, with checksums.
-8. **0.8 Running it**: setup guide, upgrades from the admin page, backup and restore, download or delete my data, security review.
-9. **0.9 Beta**: the first real community opens on it.
-10. **1.0.0**: the extension API and theme format are fixed.
+8. **0.8 Running it** (done): setup guide, news about new versions, a backup before each upgrade, backup and restore, download or delete my data, security review.
+9. **0.9 Usability and design**: the forum feels modern, easy and intuitive, on a phone as well as a computer. The admin chooses how sections and subsections are listed: classic list, cards, compact, or grouped under headings. Topic lists get the same kind of choice. Posts are written in a visual editor that shows the text as it will be published, with buttons for headings, bold, lists, links, quotes, code, tables and images. Posts stay stored as Markdown, and the plain text box stays for those who prefer it or have no JavaScript.
+10. **0.10 Beta**: the first real community opens on it.
+11. **1.0.0**: the extension API and theme format are fixed.
 
 Later: private messages, badges, live updates, push notifications, paid extensions, import from other forum software, more languages.
 
@@ -47,5 +48,11 @@ Later: private messages, badges, live updates, push notifications, paid extensio
 - **Hidden and waiting posts keep their number**, so links to other posts never change because of them.
 - **Extensions see only what is shown**, and hear about a waiting post when it is approved.
 - **Images are named after their contents**, so a theme can carry them to another forum without clashes.
+- **Backups need no extra program.** Phurmur copies the tables itself, so the version of `pg_dump` never matters. Restoring builds the tables with the migrations the backup names and then fills them.
+- **A restore happens at the next start**, before anything else uses the database. If it fails, the forum is as it was.
+- **Phurmur tells about a new version but can't install it.** It runs in a container, which would need control over the whole server to replace itself.
+- **A deleted account is gone at once.** Posts stay without a name unless the member chooses otherwise. A topic that others answered stays, but without the member's text.
+- **Attempts are counted per network for IPv6**, because one connection has countless addresses there.
+- **Usernames use one alphabet**, so nobody can imitate another member with look-alike letters.
 - **One running copy.** Rate limits, settings and permissions are kept in memory.
 - **Database updates only go forward.** Going back to an older version means restoring a backup.

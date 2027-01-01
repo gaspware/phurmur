@@ -38,7 +38,7 @@ export function noticeRoutes(app: App, web: Web) {
   })
   app.get(`/notifications/:id${ID}`, async (c) => {
     const { user } = c.var.who
-    const notice = user && (await n.findNotice(sql, user.id, c.req.param('id')))
+    const notice = user && (await n.findNotice(sql, user.id, c.req.param('id'), web.viewable(c)))
     if (!user || !notice) return web.notFound(c)
     await n.markNotices(sql, user.id, notice.id)
     return c.redirect(n.noticePath(notice))

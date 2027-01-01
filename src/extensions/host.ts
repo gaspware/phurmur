@@ -13,7 +13,7 @@ import { findMember } from '../members/queries.ts'
 import { checkPost } from '../moderation/check.ts'
 import type { FromMarketplace, Origin } from '../marketplace/marketplace.ts'
 import { log as logModeration } from '../moderation/queries.ts'
-import type { BlockContext, CheckResult, Events, ExtensionApi, Html, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
+import type { BlockContext, CheckResult, Events, ExtensionApi, Html, Member, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
 import { parseManifest, type Capability, type Manifest } from './manifest.ts'
 import { unpack } from './package.ts'
 
@@ -33,6 +33,7 @@ type Loaded = {
   events: { event: string; run: (data: any) => unknown }[]
   slots: { slot: string; def: SlotDef }[]
   blocks: BlockDef[]
+  memberData: Parameters<ExtensionApi['memberData']>[0][]
   postHtml: ((html: string, post: q.Post) => string | Promise<string>)[]
   checks: ((post: any) => CheckResult | Promise<CheckResult>)[]
   permissions: PermissionDef[]
@@ -52,6 +53,8 @@ const bundledDir = fileURLToPath(new URL('../../extensions/', import.meta.url))
 const schemaOf = (id: string) => `ext_${id.replaceAll('-', '_')}`
 const permissionId = (extension: string, id: string) => `${extension}:${id}`
 const splitPath = (path: string) => path.split('/').filter(Boolean)
+/** Callers can have more, such as the email address, which is not for extensions. */
+const plain = ({ id, username, createdAt, avatar }: Member): Member => ({ id, username, createdAt, avatar })
 const shown = <T extends { state: q.State }>(x: T | null) => (x?.state === 'shown' ? x : null)
 
 export class ExtensionHost {
@@ -230,7 +233,7 @@ export class ExtensionHost {
     }
     const x: Loaded = {
       manifest, dir, assets: `/x-assets/${row.id}/${row.folder?.split('/')[1] ?? manifest.version}/`, sql: partial.sql,
-      events: [], slots: [], blocks: [], postHtml: [], checks: [], permissions: [], routes: [], jobs: new Map(), schedules: [], stop: [],
+      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], jobs: new Map(), schedules: [], stop: [],
     }
     partial.x = x
     const module = (await import(pathToFileURL(join(dir, manifest.entry)).href)) as { default?: Setup }
@@ -272,6 +275,7 @@ export class ExtensionHost {
       markdown: (text) => raw(renderMarkdown(String(text))),
       postHtml: (change) => void x.postHtml.push(change),
       checkPost: (check) => void x.checks.push(check),
+      memberData: (def) => void x.memberData.push(def),
       permission: (def) => {
         if (!/^[a-z][a-z0-9.-]{0,40}$/.test(def.id)) throw new Error(`"${def.id}" is not a valid permission id`)
         x.permissions.push({
@@ -425,6 +429,20 @@ export class ExtensionHost {
       hold: answers.find((a): a is { hold: string } => typeof a === 'object' && !!a && typeof a.hold === 'string')?.hold,
     }
   }
+
+  /** What the running extensions keep about a member, by extension. */
+  async exportMember(who: Member): Promise<Record<string, unknown>> {
+    const member = plain(who)
+    const found: Record<string, unknown> = {}
+    await this.#each(this.#loaded.flatMap((x) => x.memberData.map(({ export: get }) => ({
+      x, run: async () => {
+        const data = await get?.(member)
+        if (data !== undefined) found[x.manifest.id] = data
+      },
+    }))))
+    return found
+  }
+  removeMember = (who: Member) => this.#each(this.#loaded.flatMap((x) => x.memberData.map(({ remove }) => ({ x, run: async () => void (await remove?.(plain(who))) }))))
 
   /** A permission name as an extension writes it: its own come first. */
   permissionName = (extension: string, name: string) => {
