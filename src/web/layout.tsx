@@ -21,8 +21,8 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
   const own = view.layout ?? (view.page && view.page !== 'own' ? layoutOf(view.page) : {})
   const site = layoutOf('site')
   const show = (layout: typeof site, area: string) => renderArea(web, c, view, layout, area)
-  const [header, announcement, footer, above, main, side, below] = await Promise.all([
-    ...['header', 'announcement', 'footer'].map((area) => (admin ? [] : show(site, area))),
+  const [top, header, announcement, footer, bottom, above, main, side, below] = await Promise.all([
+    ...['top', 'header', 'announcement', 'footer', 'bottom'].map((area) => (admin ? [] : show(site, area))),
     ...['above', 'main', 'side', 'below'].map((area) => show(own, area)),
   ])
   const moderated = web.moderated(c)
@@ -52,6 +52,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
       </head>
       <body class={`page-${view.page ?? 'other'}`}>
         <a class="skip" href="#main">{t('Skip to content')}</a>
+        {top!.length > 0 && <div class="site-top">{top}</div>}
         {announcement!.length > 0 && <div class="announcements">{announcement}</div>}
         <header class="bar">
           <div class="wrap">
@@ -115,6 +116,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
           {footer}
           <span>{t('Runs on Phurmur')}</span>
         </footer>
+        {bottom!.length > 0 && <div class="site-bottom">{bottom}</div>}
       </body>
     </html>
   )

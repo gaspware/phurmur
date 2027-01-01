@@ -13,7 +13,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 7. **0.7 Included extensions** (done): reactions, polls, and finding, installing and updating extensions and themes from a marketplace, with checksums.
 8. **0.8 Running it** (done): setup guide, news about new versions, a backup before each upgrade, backup and restore, download or delete my data, security review.
 9. **0.9 Usability and design** (done): the forum feels modern, easy and intuitive, on a phone as well as a computer. The admin chooses how sections and subsections are listed: classic list, cards, compact, or grouped under headings. Topic lists get the same kind of choice. Posts are written in a visual editor that shows the text as it will be published, with buttons for headings, bold, lists, links, quotes, code, tables and images. Posts stay stored as Markdown, and the plain text box stays for those who prefer it or have no JavaScript.
-10. **0.10 Beta**: the first real community opens on it.
+10. **0.10 Beta**: the first real community opens on it. Before that: a Compose file and guide for Coolify, and a header and footer shared with the community's other sites (done).
 11. **1.0.0**: the extension API and theme format are fixed.
 
 Later: private messages, badges, live updates, push notifications, paid extensions, import from other forum software, more languages.

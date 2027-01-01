@@ -14,7 +14,7 @@ docker compose logs phurmur
 
 The log shows an address and a setup code. Open the address, enter the code and create the admin account. A short guide then asks about the look, the front page, the first sections, email and who can join. Everything can be changed later under Admin.
 
-The forum runs on `127.0.0.1:3000`. Put a reverse proxy with HTTPS in front, such as the one in Coolify, and set `TRUST_PROXY=true`.
+The forum runs on `127.0.0.1:3000`. Put a reverse proxy with HTTPS in front, and set `TRUST_PROXY=true`.
 
 | Setting | Meaning |
 | --- | --- |
@@ -26,6 +26,8 @@ The forum runs on `127.0.0.1:3000`. Put a reverse proxy with HTTPS in front, suc
 | `DATABASE_URL`, `PORT`, `DATA_DIR` | Set by `compose.yaml` and the image. |
 
 Run one copy at a time. Some limits and settings are kept in memory.
+
+With Coolify, follow [docs/COOLIFY.md](docs/COOLIFY.md) instead. It uses `compose.coolify.yaml`, where the proxy and the database password are taken care of.
 
 ## Upgrade
 
@@ -69,6 +71,7 @@ To write one, read [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
 
 - **Admin → Look**: colours, fonts, corners, spacing, light and dark mode, and your own CSS, with a live preview.
 - **Admin → Layout**: place blocks around the forum's own content, such as latest topics, a welcome banner or an invitation to join.
+- **One of several sites?** Under Layout → All pages, place a bar above the header and a footer below the forum's own, with the logo and links your sites share. A theme can hold them.
 - **Admin → Pages**: your own pages made of blocks, such as rules.
 - **Admin → Themes**: install a theme, or save your design as one. [docs/THEMES.md](docs/THEMES.md) has the format.
 

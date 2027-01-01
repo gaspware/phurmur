@@ -6,7 +6,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { editorTexts } from '../src/admin/texts.ts'
 import { coreBlocks } from '../src/blocks/core.tsx'
 import { contrast, hardToRead, lookCss, plainLook } from '../src/themes/look.ts'
-import { testForum, type TestForum } from './helpers.ts'
+import { ORIGIN, testForum, type TestForum } from './helpers.ts'
 
 let f: TestForum
 let bo: Awaited<ReturnType<TestForum['member']>>
@@ -283,4 +283,23 @@ test('everything in the editors and docs is there', async () => {
   for (const b of coreBlocks(f.forum)) assert.ok(docs.includes(`\`${b.slug}\``), `${b.slug} is missing in docs/THEMES.md`)
   for (const m of lookCss(plainLook).matchAll(/--ph-[a-z-]+(?=:)/g)) assert.ok(docs.includes(`\`${m[0]}\``), `${m[0]} is missing in docs/THEMES.md`)
   assert.deepEqual(f.errors, [])
+})
+
+test('a bar and footer shared with other sites', async () => {
+  const links = `Shop | https://shop.example.com\nnot a link\nBad | javascript:alert(1)\nForum | ${ORIGIN}/`
+  const site = {
+    top: [{ type: 'site-bar', data: { name: 'Example', url: 'https://example.com', links } }],
+    header: [{ type: 'brand' }],
+    bottom: [{ type: 'site-footer', data: { name: 'Example', text: 'All of **us**.' }, slots: { lists: [{ type: 'link-list', data: { title: 'Sites', links } }] } }],
+  }
+  const before = (await bo.get('/')).text
+  assert.doesNotMatch(before, /site-top|site-bottom/)
+  assert.equal((await saveLayout('site', site)).status, 200)
+  const { text } = await bo.get('/')
+  assert.match(text, /class="site-top">[\s\S]*class="site-name" href="https:\/\/example.com">Example[\s\S]*<header class="bar">/)
+  assert.match(text, /<nav id="site-links" popover="auto" aria-label="Example"><a href="https:\/\/shop.example.com">Shop<\/a><a href="[^"]+" aria-current="true">Forum<\/a><\/nav>/)
+  assert.match(text, /<\/footer><div class="site-bottom">[\s\S]*<strong>us<\/strong>[\s\S]*<nav aria-label="Sites"><h2>Sites<\/h2>/)
+  assert.doesNotMatch(text, /javascript:alert|not a link/)
+  // The admin pages stay free of it.
+  assert.doesNotMatch((await f.admin.get('/admin')).text, /site-top|site-bottom/)
 })

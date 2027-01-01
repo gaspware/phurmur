@@ -31,5 +31,5 @@ export const editorTexts = (): Record<string, string> => Object.fromEntries([
   'Not saved yet.',
   'Saved.',
   // Slots and the category for extensions, which are named in code.
-  'Buttons', 'Cards', 'First', 'Second', 'Third', 'Extensions',
+  'Buttons', 'Cards', 'First', 'Second', 'Third', 'Lists', 'Extensions',
 ].map((text) => [text, t(text)]))
