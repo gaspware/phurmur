@@ -51,9 +51,13 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
         {forum.ext.styles.map((href) => <link rel="stylesheet" href={href} />)}
         {!admin && forum.themes.stylesheets.map((href) => <link rel="stylesheet" href={href} />)}
         {!admin && <link rel="stylesheet" href={draft ? '/admin/preview.css' : forum.themes.sheetUrl} data-theme />}
+        <link rel="icon" href="/icon" />
+        <link rel="apple-touch-icon" href="/icon" />
+        <link rel="manifest" href="/manifest.webmanifest" />
         {view.meta && <Meta meta={view.meta} title={title ?? settings.name} site={settings.name} origin={forum.config.origin} />}
         {view.feed && <link rel="alternate" type="application/atom+xml" title={title ?? settings.name} href={view.feed} />}
         <script type="module" src={`/page.js?v=${version}`}></script>
+        {!admin && !draft && (user || view.topic) && <script type="module" src={`/live.js?v=${version}`}></script>}
         {forum.ext.scripts.map((src) => <script type="module" src={src}></script>)}
       </head>
       <body class={`page-${view.page ?? 'other'}`}>
@@ -72,12 +76,12 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
                 <>
                   {writes && <a class="button start" href={here}><Icon name="plus" /><span>{t('New topic')}</span></a>}
                   {(messages > 0 || c.var.who.can('message.send')) && (
-                    <a href="/messages" class="tap" title={t('Messages')}>
+                    <a href="/messages" class="tap" title={t('Messages')} data-count="messages" data-label={t('Messages')}>
                       <Icon name="mail" /><span class="unseen">{messages ? t('Messages ({n})', { n: messages }) : t('Messages')}</span>
                       {messages > 0 && <span class="badge" aria-hidden="true">{messages > 99 ? '99+' : messages}</span>}
                     </a>
                   )}
-                  <a href="/notifications" class="tap" title={t('Notifications')}>
+                  <a href="/notifications" class="tap" title={t('Notifications')} data-count="notifications" data-label={t('Notifications')}>
                     <Icon name="bell" /><span class="unseen">{notices ? t('Notifications ({n})', { n: notices }) : t('Notifications')}</span>
                     {notices > 0 && <span class="badge" aria-hidden="true">{notices > 99 ? '99+' : notices}</span>}
                   </a>

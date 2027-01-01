@@ -1,6 +1,8 @@
 import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
 
+export const MAX_BODY = 20_000
+export const MAX_TITLE = 150
 /** From this many posts on, someone is no longer a newcomer. */
 export const NEWCOMER_POSTS = 5
 
@@ -30,4 +32,21 @@ export async function checkPost(
       : newcomer && links > s.newcomerLinks ? t('Many links from a new member')
       : undefined,
   }
+}
+
+/** Why a post can't be saved, or why it has to wait for a moderator. The same for a post written on the page and by email. */
+export async function checkWritten(
+  forum: Forum, limit: { take: (key: string) => boolean }, { id, can }: { id: string; can: (permission: string, sectionId: string) => boolean },
+  post: { sectionId: string; title: string | null; body: string; postId: string | null },
+): Promise<{ problem?: string; hold?: string }> {
+  if (post.title !== null && (!post.title || post.title.length > MAX_TITLE)) return { problem: t('Give the topic a title of at most 150 characters.') }
+  if (!post.body || post.body.length > MAX_BODY) return { problem: t('Write a message of at most 20,000 characters.') }
+  if (!limit.take(id)) return { problem: t('You are posting very quickly. Wait a minute and try again.') }
+  const input = { memberId: id, ...post }
+  // Moderators don't have to approve each other.
+  const moderator = can('moderate', post.sectionId)
+  const own = moderator ? {} : await checkPost(forum, input)
+  if (own.problem) return own
+  const theirs = await forum.ext.checkPost(input)
+  return { problem: theirs.problem, hold: moderator ? undefined : (own.hold ?? theirs.hold) }
 }

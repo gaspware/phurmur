@@ -14,7 +14,8 @@ import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import { FromMarket, MarketLink } from './marketplace.tsx'
-import { MailFields, saveMail } from './mail.tsx'
+import { MAIL_IN, MailFields, MailInFields, saveMail, saveMailIn } from './mail.tsx'
+import { mailInReady } from '../members/mail-in.ts'
 import { createShell, errorText } from './shell.tsx'
 
 // PostgreSQL 18 answers 23001 where older versions answer 23503.
@@ -468,6 +469,12 @@ export function adminRoutes(app: App, web: Web) {
             <button class="button">{t('Send a test to {email}', { email: c.var.who.user!.email })}</button>
           </form>
         )}
+        <h2>{t('Replying by email')}</h2>
+        <p>{t('Members can answer notifications from their mail program when the forum can read a mailbox. Use one of its own, because everything in it is deleted after reading.')} {mailInReady(s) && <strong>{t('It is on.')}</strong>}</p>
+        <form method="post" action="/admin/mail/in" class="stack">
+          <MailInFields s={s} v={v} />
+          <button>{t('Save')}</button>
+        </form>
       </>
     ), problem)
   }
@@ -476,6 +483,11 @@ export function adminRoutes(app: App, web: Web) {
     const f = await web.form(c)
     const problem = await saveMail(forum, f)
     return problem ? mailPage(c, f.values('smtpHost', 'smtpPort', 'smtpUser', 'mailFrom'), problem) : saved(c, '/admin/mail')
+  })
+  app.post('/admin/mail/in', async (c) => {
+    const f = await web.form(c)
+    const problem = await saveMailIn(forum, f)
+    return problem ? mailPage(c, f.values(...MAIL_IN), problem) : saved(c, '/admin/mail')
   })
   app.post('/admin/mail/test', async (c) => {
     const { name } = forum.settings.all

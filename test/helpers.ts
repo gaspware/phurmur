@@ -71,11 +71,34 @@ export async function testForum({ setUp = true } = {}) {
       }
       return { status: res.status, location: res.headers.get('location'), headers: res.headers, text: await res.text() }
     }
+    /** What the forum tells an open page. next waits for the next news, and is null when the forum ended it. */
+    const live = async (query = '') => {
+      const end = new AbortController()
+      const res = await fetch(`${base}/live${query}`, { signal: end.signal, headers: { cookie: [...cookies].map((c) => c.join('=')).join('; '), 'x-forwarded-for': ip } })
+      const reader = res.body?.pipeThrough(new TextDecoderStream()).getReader()
+      let text = ''
+      return {
+        status: res.status,
+        end: () => end.abort(),
+        next: async (): Promise<{ messages?: number; notifications?: number; last: number } | null> => {
+          for (;;) {
+            const found = /data: (.*)\n\n/.exec(text)
+            if (found) {
+              text = text.slice(found.index + found[0].length)
+              return JSON.parse(found[1]!)
+            }
+            const part = await reader!.read()
+            if (part.done) return null
+            text += part.value
+          }
+        },
+      }
+    }
     const post = (path: string, fields: Record<string, string> = {}, headers: Record<string, string> = {}) =>
       send(path, { method: 'POST', body: new URLSearchParams(fields), headers })
     return {
       get: (path: string) => send(path),
-      post,
+      post, live,
       upload: (path: string, file: Uint8Array, name = 'extension.zip', field = 'file', more: Record<string, string> = {}) => {
         const body = new FormData()
         for (const [key, value] of Object.entries(more)) body.set(key, value)
@@ -104,7 +127,7 @@ export async function testForum({ setUp = true } = {}) {
   return {
     forum, sql, visitor, member, admin, errors,
     /** The messages waiting to be sent, oldest first. */
-    outbox: async () => (await sql<{ data: { to: string; subject: string; text: string; unsubscribe?: string } }[]>`
+    outbox: async () => (await sql<{ data: { to: string; subject: string; text: string; unsubscribe?: string; replyTo?: string } }[]>`
       SELECT data FROM jobs WHERE name = 'mail' ORDER BY id`).map((r) => r.data),
     close: async () => {
       await new Promise((resolve) => {

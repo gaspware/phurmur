@@ -15,7 +15,7 @@ export type SessionUser = Member & { email: string; hasPassword: boolean; showOn
   /** When they last showed who they are in this session. */
   provedAt: Date
   twoStep: boolean; messagesFrom: 'all' | 'staff'
-  emailAbout: 'all' | 'mentions' | 'none'; autoFollow: boolean
+  emailAbout: 'all' | 'mentions' | 'none'; autoFollow: boolean; summary: 'none' | 'daily' | 'weekly'
   /** Null when not suspended. */
   suspended: { until: Date; reason: string } | null
   /** Warnings the member hasn't said they have read. */
@@ -77,23 +77,30 @@ export async function createSession(db: Db, userId: string): Promise<string> {
   return token
 }
 
-export async function findSession(db: Db, token: string): Promise<SessionUser | null> {
+const sessionUser = async (db: Db, from: ReturnType<Db>) => {
   const [row] = await db<(Omit<SessionUser, 'suspended'> & { until: Date | null; reason: string | null })[]>`
     SELECT u.id, u.username, u.email, u.created_at AS "createdAt", '/uploads/' || u.avatar AS avatar, u.password_hash IS NOT NULL AS "hasPassword",
-      u.show_online AS "showOnline", u.email_about AS "emailAbout", u.auto_follow AS "autoFollow", s.last_seen_at AS "seenAt",
+      u.show_online AS "showOnline", u.email_about AS "emailAbout", u.auto_follow AS "autoFollow", u.summary, s.last_seen_at AS "seenAt",
       s.proved_at AS "provedAt", ${hasTwoStep(db)} AS "twoStep", u.messages_from AS "messagesFrom",
       CASE WHEN u.suspended_until > now() THEN u.suspended_until END AS until, u.suspended_reason AS reason,
       (SELECT count(*)::int FROM warnings WHERE user_id = u.id AND seen_at IS NULL) AS warnings,
       ARRAY(SELECT group_id FROM user_groups WHERE user_id = u.id) AS groups
-    FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now()`
+    FROM ${from}`
   if (!row) return null
   const { until, reason, ...user } = row
+  return { ...user, suspended: until && { until, reason: reason ?? '' } }
+}
+export async function findSession(db: Db, token: string): Promise<SessionUser | null> {
+  const user = await sessionUser(db, db`sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now()`)
+  if (!user) return null
   if (user.seenAt.getTime() < Date.now() - 5 * 60_000) {
     await db`UPDATE sessions SET last_seen_at = now() WHERE token_hash = ${hashToken(token)}`
   }
-  return { ...user, suspended: until && { until, reason: reason ?? '' } }
+  return user
 }
+/** The same for a member who isn't on a page now, such as one who answers by email. */
+export const findPerson = (db: Db, id: string): Promise<SessionUser | null> =>
+  sessionUser(db, db`users u CROSS JOIN (SELECT u2.created_at AS last_seen_at, u2.created_at AS proved_at FROM users u2 WHERE u2.id = ${id}) s WHERE u.id = ${id} AND u.email_confirmed_at IS NOT NULL`)
 
 export const endSession = (db: Db, token: string) => db`DELETE FROM sessions WHERE token_hash = ${hashToken(token)}`
 
@@ -129,6 +136,7 @@ export async function cleanUp(sql: Sql) {
   await sql`DELETE FROM drafts WHERE updated_at < now() - interval '90 days'`
   await sql`DELETE FROM topic_reads WHERE read_at < now() - interval '180 days'`
   await sql`DELETE FROM notifications WHERE created_at < now() - interval '180 days' OR seen_at < now() - interval '60 days'`
+  await sql`DELETE FROM mail_received WHERE at < now() - interval '90 days'`
   await sql`DELETE FROM jobs WHERE run_at < now() - interval '30 days'`
   await sql`DELETE FROM log WHERE at < now() - interval '30 days'`
 }

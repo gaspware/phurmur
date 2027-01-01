@@ -162,6 +162,10 @@ export const listPosts = (db: Db, topicId: string, page: number, reader: Reader)
 export const lastNumber = async (db: Db, topicId: string, reader: Reader) =>
   (await db<{ n: number }[]>`SELECT coalesce(max(p.number), 1) AS n FROM posts p WHERE p.topic_id = ${topicId} AND ${readable(db, 'p', reader)}`)[0]!.n
 
+/** The number of the last post everyone can see. */
+export const lastShown = async (db: Db, topicId: string) =>
+  (await db<{ n: number }[]>`SELECT coalesce(max(number), 0) AS n FROM posts WHERE topic_id = ${topicId} AND state = 'shown'`)[0]!.n
+
 export async function findPost(db: Db, id: string) {
   const [row] = await db<Post[]>`
     SELECT ${postColumns(db)} FROM posts p LEFT JOIN users u ON u.id = p.author_id WHERE p.id = ${id}`

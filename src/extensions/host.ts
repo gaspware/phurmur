@@ -331,8 +331,8 @@ export class ExtensionHost {
       notify: async (memberId, { text, path }) => {
         need('notifications')
         if (!/^\/(?![/\\])/.test(path)) throw new Error('The path must start with one /')
-        await forum.sql`INSERT INTO notifications (user_id, kind, extension, text, path)
-          SELECT id, 'extension', ${id}, ${String(text).slice(0, 300)}, ${path} FROM users WHERE id = ${memberId}`
+        await forum.notices.added(await forum.sql`INSERT INTO notifications (user_id, kind, extension, text, path)
+          SELECT id, 'extension', ${id}, ${String(text).slice(0, 300)}, ${path} FROM users WHERE id = ${memberId} RETURNING id, user_id AS "userId"`)
       },
       get sql() {
         need('database')

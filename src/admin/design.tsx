@@ -44,6 +44,8 @@ export function designRoutes(app: App, web: Web) {
         <Field name="name" label={t('Forum name')} value={v?.name ?? s.name} required maxlength={60} />
         <Select name="logo" label={t('Logo')} value={v?.logo ?? s.logo} options={[['', t('None')], ...all.map((i): [string, string] => [i.file, i.name])]}
           help={t('Upload it under Images first.')} />
+        <Select name="icon" label={t('Icon')} value={v?.icon ?? s.icon} options={[['', t('The one of Phurmur')], ...all.map((i): [string, string] => [i.file, i.name])]}
+          help={t('Shown in tabs, in notifications and on home screens. A square PNG of 512 pixels works everywhere.')} />
         <Field name="headerLinks" label={t('Header links, one per line')} rows={4} value={v?.headerLinks ?? formatLinks(s.headerLinks)} placeholder="Website | https://example.com" />
         <Field name="footerLinks" label={t('Footer links, one per line')} rows={4} value={v?.footerLinks ?? formatLinks(s.footerLinks)} placeholder="Privacy | https://example.com/privacy" />
         <button>{t('Save')}</button>
@@ -52,14 +54,15 @@ export function designRoutes(app: App, web: Web) {
   }
   app.get('/admin', (c) => forumPage(c))
   app.post('/admin', async (c) => {
-    const v = (await web.form(c)).values('name', 'logo', 'headerLinks', 'footerLinks')
+    const v = (await web.form(c)).values('name', 'logo', 'icon', 'headerLinks', 'footerLinks')
     const header = parseLinks(v.headerLinks)
     const footer = parseLinks(v.footerLinks)
     if (!v.name || v.name.length > 60) return forumPage(c, v, t('Give the forum a name of at most 60 characters.'))
-    if (v.logo && !(await images.list()).some((i) => i.file === v.logo)) return forumPage(c, v, t('That image is gone. Choose another logo.'))
+    const known = await images.list()
+    if ([v.logo, v.icon].some((x) => x && !known.some((i) => i.file === x))) return forumPage(c, v, t('That image is gone. Choose another one.'))
     if ('error' in header) return forumPage(c, v, t('This header link doesn’t look right: {line}', { line: header.error }))
     if ('error' in footer) return forumPage(c, v, t('This footer link doesn’t look right: {line}', { line: footer.error }))
-    await forum.settings.save(sql, { name: v.name, logo: v.logo, headerLinks: header.links, footerLinks: footer.links })
+    await forum.settings.save(sql, { name: v.name, logo: v.logo, icon: v.icon, headerLinks: header.links, footerLinks: footer.links })
     return saved(c, '/admin')
   })
 

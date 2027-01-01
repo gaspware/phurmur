@@ -69,6 +69,11 @@ export const leave = (sql: Sql, conversationId: string, userId: string) => sql.b
 /** Conversations that everyone left, such as by deleting their account. */
 export const cleanConversations = (db: Db) => dropEmpty(db)
 
+/** Everyone else in a conversation who doesn't ignore the one who wrote, and whether a browser of theirs gets notifications. */
+export const othersIn = (db: Db, conversationId: string, authorId: string) => db<{ userId: string; pushes: boolean }[]>`
+  SELECT user_id AS "userId", EXISTS (SELECT 1 FROM push_devices WHERE user_id = m.user_id) AS pushes FROM conversation_members m
+  WHERE conversation_id = ${conversationId} AND user_id <> ${authorId} AND NOT EXISTS (SELECT 1 FROM ignores WHERE user_id = m.user_id AND ignored_id = ${authorId})`
+
 /** Who has to be told by email, once until they have been there again. */
 export const toMail = (db: Db, conversationId: string, authorId: string) => db<{ userId: string }[]>`
   UPDATE conversation_members m SET mailed_at = now() FROM users u

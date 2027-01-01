@@ -260,6 +260,10 @@ time { white-space: nowrap; }
 .tools > a:hover, .tools button.link:hover { background: var(--tint); color: var(--ph-text); }
 .tools .menu > summary { min-width: 2.2rem; height: 2.2rem; color: var(--ph-quiet); }
 .notes { margin-bottom: 1rem; }
+@keyframes arrive { from { background: color-mix(in srgb, var(--ph-link) 22%, var(--ph-panel)); } }
+.arrived { animation: arrive 3s ease-out; }
+.arrived-pill { position: fixed; z-index: 20; bottom: calc(1.2rem + env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; padding: .55rem 1.2rem; border-radius: 2rem; box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
+@media (prefers-reduced-motion: reduce) { .arrived { animation: none; } }
 .notice { padding: .7rem 1rem; background: light-dark(#e9f5ed, #1f3a2a); border-left: 4px solid #2f8f57; border-radius: .25rem; }
 
 .scroll { overflow-x: auto; }

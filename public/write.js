@@ -113,28 +113,34 @@ for (const form of document.querySelectorAll('form.write')) {
   form.addFiles = add
 
   // Quoting without leaving the page. Words chosen in the post are quoted alone.
-  for (const link of form.id === 'reply' ? document.querySelectorAll('a[data-quote]') : []) {
-    // A click takes the choice away, so it is remembered from before.
-    let chosen = ''
-    link.addEventListener('mousedown', () => {
-      const words = getSelection()
-      const text = link.closest('.post').querySelector('.body')
-      chosen = text.contains(words.anchorNode) && text.contains(words.focusNode) ? words.toString().trim() : ''
-    })
-    link.addEventListener('click', async (e) => {
-      if (e.ctrlKey || e.metaKey || e.shiftKey) return
-      e.preventDefault()
-      try {
-        const res = await fetch(`/posts/${link.dataset.quote}/quote`)
-        let { markdown } = await res.json()
-        if (chosen) markdown = [markdown.split('\n')[0], ...`\n${chosen}`.split('\n').map((x) => `> ${x.replace(/[\\`*_[\]~<&#]/g, '\\$&')}`.trimEnd())].join('\n')
-        insert(markdown.trim(), true)
-        if (!form.visual) body.focus()
-        form.scrollIntoView({ block: 'center' })
-      } catch {
-        location.href = link.href
-      }
-    })
+  const quoting = (root) => {
+    for (const link of root.querySelectorAll('a[data-quote]')) {
+      // A click takes the choice away, so it is remembered from before.
+      let chosen = ''
+      link.addEventListener('mousedown', () => {
+        const words = getSelection()
+        const text = link.closest('.post').querySelector('.body')
+        chosen = text.contains(words.anchorNode) && text.contains(words.focusNode) ? words.toString().trim() : ''
+      })
+      link.addEventListener('click', async (e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return
+        e.preventDefault()
+        try {
+          const res = await fetch(`/posts/${link.dataset.quote}/quote`)
+          let { markdown } = await res.json()
+          if (chosen) markdown = [markdown.split('\n')[0], ...`\n${chosen}`.split('\n').map((x) => `> ${x.replace(/[\\`*_[\]~<&#]/g, '\\$&')}`.trimEnd())].join('\n')
+          insert(markdown.trim(), true)
+          if (!form.visual) body.focus()
+          form.scrollIntoView({ block: 'center' })
+        } catch {
+          location.href = link.href
+        }
+      })
+    }
+  }
+  if (form.id === 'reply') {
+    quoting(document)
+    document.addEventListener('phurmur:added', (e) => quoting(e.target))
   }
 
   const { images, files } = form.dataset

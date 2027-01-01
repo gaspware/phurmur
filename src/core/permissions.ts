@@ -1,3 +1,5 @@
+import type { SessionUser } from '../members/queries.ts'
+import type { Who } from '../web/context.tsx'
 import type { Db } from '../db/client.ts'
 
 export type SystemGroup = 'guests' | 'members' | 'moderators' | 'admins'
@@ -87,3 +89,16 @@ export class Permissions {
 /** Those who run the forum: admins, and whoever moderates a section or warns members. */
 export const isStaff = (permissions: Permissions, groups: Group[]) =>
   groups.some((g) => g.system === 'admins') || permissions.can(groups, 'members.warn') || permissions.sections.some((id) => permissions.can(groups, 'moderate', id))
+
+/** What someone may do here, by their groups and whether they are suspended. Null is a visitor. */
+export function whoOf(permissions: Permissions, user: SessionUser | null): Who {
+  const groups = permissions.groupsOf(user?.groups ?? null)
+  const isAdmin = groups.some((g) => g.system === 'admins')
+  // Admins can't be suspended, also when they became admin afterwards.
+  if (user && isAdmin) user.suspended = null
+  return {
+    user, isAdmin,
+    // Someone who is suspended keeps what they may read.
+    can: (permission, section) => (!user?.suspended || permission === 'section.view') && permissions.can(groups, permission, section),
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "phurmur",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "private": true,
   "description": "Self-hosted community platform with extensions and themes",
   "license": "MPL-2.0",
@@ -25,6 +25,7 @@
     "markdown-it": "^15.3.0",
     "nodemailer": "^11.4.1",
     "openid-client": "^6.9.1",
+    "postal-mime": "^4.3.1",
     "postgres": "^4.4.0",
     "qr": "^0.7.3"
   },
