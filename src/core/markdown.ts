@@ -1,12 +1,41 @@
 import MarkdownIt from 'markdown-it'
 
+/** members holds the lowercase names that exist, so only those become links. */
+type Env = { members?: Set<string> }
+const MENTION = /@([\p{L}\p{N}_-]{2,30})(?![\p{L}\p{N}_-])/uy
+
 // html: false escapes any HTML in a post, and markdown-it refuses javascript:
 // and similar links. The page's Content-Security-Policy is the second barrier.
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
-// Images come with uploads. Until then an outside image would show every
-// reader's address to whoever hosts it.
-md.disable('image')
+md.inline.ruler.before('link', 'mention', (state, silent) => {
+  if (state.src[state.pos] !== '@' || state.linkLevel > 0) return false
+  // Not in the middle of a word, such as an email address.
+  if (/[\p{L}\p{N}_./@-]/u.test(state.src[state.pos - 1] ?? ' ')) return false
+  MENTION.lastIndex = state.pos
+  const found = MENTION.exec(state.src)
+  if (!found) return false
+  if (!silent) state.push('mention', '', 0).content = found[1]!
+  state.pos += found[0].length
+  return true
+})
+md.renderer.rules.mention = (tokens, i, _options, env: any) => {
+  const name = tokens[i]!.content
+  const text = `@${md.utils.escapeHtml(name)}`
+  return env?.members?.has(name.toLowerCase()) ? `<a class="mention" href="/u/${encodeURIComponent(name)}">${text}</a>` : text
+}
+
+// Only uploaded images are shown. One from another site would tell that site who reads
+// the topic, so it becomes a link.
+md.renderer.rules.image = (tokens, i) => {
+  const token = tokens[i]!
+  const src = String(token.attrGet('src') ?? '')
+  const alt = md.utils.escapeHtml(token.content)
+  const at = md.utils.escapeHtml(src)
+  return /^\/uploads\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/.test(src)
+    ? `<img src="${at}" alt="${alt}" loading="lazy">`
+    : `<a href="${at}" rel="nofollow ugc noopener">${alt || at}</a>`
+}
 
 md.renderer.rules.link_open = (tokens, i, options, _env, self) => {
   tokens[i]!.attrSet('rel', 'nofollow ugc noopener')
@@ -22,4 +51,30 @@ for (const rule of ['heading_open', 'heading_close'] as const) {
   }
 }
 
-export const renderMarkdown = (source: string): string => md.render(source)
+export const renderMarkdown = (source: string, env: Env = {}): string => md.render(source, env)
+
+/** Every name after an @, also ones that turn out to be code or nobody's. */
+export const possibleMentions = (source: string) => [...source.matchAll(/@([\p{L}\p{N}_-]{2,30})/gu)].map((m) => m[1]!.toLowerCase())
+
+/** Who a post speaks to: names it mentions, and posts it quotes. What is inside a quote was said before. */
+export function addressed(source: string): { names: string[]; quoted: string[] } {
+  const names = new Set<string>()
+  const quoted = new Set<string>()
+  let depth = 0
+  for (const token of md.parse(source, {})) {
+    if (token.type === 'blockquote_open') depth++
+    if (token.type === 'blockquote_close') depth--
+    for (const child of token.children ?? []) {
+      if (depth === 0 && child.type === 'mention') names.add(child.content.toLowerCase())
+      const post = depth === 1 && child.type === 'link_open' && /^\/posts\/([1-9]\d{0,17})$/.exec(String(child.attrGet('href')))
+      if (post) quoted.add(post[1]!)
+    }
+  }
+  return { names: [...names], quoted: [...quoted] }
+}
+
+/** The start of a reply to someone. Quotes inside the quote are left out, and images become links. */
+export const quote = (who: string, postId: string, body: string) => {
+  const lines = body.split('\n').filter((line) => !/^\s*>/.test(line)).join('\n').replace(/!(\[[^\]]*\]\(\/uploads\/)/g, '$1').trim().split('\n')
+  return [`[${who}](/posts/${postId})`, '', ...lines].map((line) => `> ${line}`.trimEnd()).join('\n') + '\n\n'
+}

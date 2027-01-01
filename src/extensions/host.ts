@@ -306,6 +306,12 @@ export class ExtensionHost {
           if (row) await forum.mail({ to: row.email, subject, text })
         },
       },
+      notify: async (memberId, { text, path }) => {
+        need('notifications')
+        if (!/^\/(?![/\\])/.test(path)) throw new Error('The path must start with one /')
+        await forum.sql`INSERT INTO notifications (user_id, kind, extension, text, path)
+          SELECT id, 'extension', ${id}, ${String(text).slice(0, 300)}, ${path} FROM users WHERE id = ${memberId}`
+      },
       get sql() {
         need('database')
         return x.sql!
@@ -394,7 +400,7 @@ export class ExtensionHost {
   }
 
   /** The first reason an extension has to refuse a post, and the first to let a moderator look at it. */
-  async checkPost(post: { memberId: string; sectionId: string; title: string | null; body: string }): Promise<{ problem?: string; hold?: string }> {
+  async checkPost(post: { memberId: string; sectionId: string; title: string | null; body: string; postId: string | null }): Promise<{ problem?: string; hold?: string }> {
     const answers = await this.#each(this.#loaded.flatMap((x) => x.checks.map((check) => ({ x, run: () => check(post) }))))
     return {
       problem: answers.find((a): a is string => typeof a === 'string' && a !== ''),

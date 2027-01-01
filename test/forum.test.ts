@@ -100,5 +100,7 @@ test('pages carry the security headers', async () => {
 
 // Last, because the server drops the connection after refusing the rest of the body.
 test('oversized forms are refused', async () => {
-  assert.equal((await bo.post('/t/1/reply', { body: 'k'.repeat(300_000) })).status, 413)
+  assert.equal((await bo.post('/search', { body: 'k'.repeat(300_000) })).status, 413)
+  // These also take an image.
+  assert.equal((await bo.post('/t/1/reply', { body: 'k'.repeat(300_000) })).status, 400)
 })

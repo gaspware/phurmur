@@ -2,6 +2,7 @@ import type { Child } from 'hono/jsx'
 import type { PageKind } from '../blocks/layout.ts'
 import { renderArea, type View } from '../blocks/render.tsx'
 import { t } from '../core/i18n.ts'
+import { countNotices } from '../members/notices.ts'
 import { countOpen, FOREVER } from '../moderation/queries.ts'
 import { Time } from './parts.tsx'
 import type { C, Web } from './context.tsx'
@@ -25,6 +26,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
   ])
   const moderated = web.moderated(c)
   const open = moderated.length ? await countOpen(forum.sql, moderated) : null
+  const notices = user ? await countNotices(forum.sql, user.id, web.viewable(c)) : 0
   const path = c.req.method === 'GET' ? c.req.path : '/'
   const mode = admin ? 'auto' : (draft?.look ?? forum.themes.look).mode
 
@@ -40,6 +42,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
         {forum.ext.styles.map((href) => <link rel="stylesheet" href={href} />)}
         {!admin && forum.themes.stylesheets.map((href) => <link rel="stylesheet" href={href} />)}
         {!admin && <link rel="stylesheet" href={draft ? '/admin/preview.css' : forum.themes.sheetUrl} data-theme />}
+        {view.feed && <link rel="alternate" type="application/atom+xml" title={title ?? settings.name} href={view.feed} />}
         {forum.ext.scripts.map((src) => <script type="module" src={src}></script>)}
       </head>
       <body class={`page-${view.page ?? 'other'}`}>
@@ -49,9 +52,12 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
           <div class="wrap">
             {admin ? <a class="brand" href="/">{settings.name}</a> : header}
             <div class="account">
+              <a href="/search">{t('Search')}</a>
               {user ? (
                 <>
                   <a href={`/u/${encodeURIComponent(user.username)}`}>{user.username}</a>
+                  <a href="/unread">{t('Unread')}</a>
+                  <a href="/notifications">{notices ? t('Notifications ({n})', { n: notices }) : t('Notifications')}</a>
                   <a href="/account">{t('Account')}</a>
                   {open && <a href="/moderation">{open.waiting + open.reports ? t('Moderation ({n})', { n: open.waiting + open.reports }) : t('Moderation')}</a>}
                   {isAdmin && <a href="/admin">{t('Admin')}</a>}

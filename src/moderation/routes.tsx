@@ -1,7 +1,7 @@
 import { raw } from 'hono/html'
 import { t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
-import { renderMarkdown } from '../core/markdown.ts'
+import { renderBodies } from '../forum/render.ts'
 import { visiblePost, visibleSection, visibleTopic } from '../forum/access.ts'
 import { postPath, topicPath } from '../forum/queries.ts'
 import { findMember } from '../members/queries.ts'
@@ -71,7 +71,10 @@ export function moderationRoutes(app: App, web: Web) {
       if (first) {
         // Extensions hear about it now, as if it had just been written.
         const now = await visiblePost(forum, c, post.id)
-        if (now) await forum.announce(now.topic, now.post)
+        if (now) {
+          await forum.announce(now.topic, now.post)
+          await forum.notices.approved(now.topic, now.post)
+        }
       }
     } else if (action === 'hide') await m.setState(sql, actor, topic, post, 'hidden')
     else if (action === 'dismiss') await m.dismissReports(sql, actor, topic, post)
@@ -147,13 +150,14 @@ export function moderationRoutes(app: App, web: Web) {
     const sections = web.moderated(c)
     if (!sections.length) return web.notFound(c)
     const [open, list] = await Promise.all([m.countOpen(sql, sections), (kind === 'waiting' ? m.listWaiting : m.listReported)(sql, sections)])
+    const bodies = await renderBodies(sql, list.map((x) => x.body))
     const back = c.req.path
     const warn = c.var.who.can('members.warn')
     return web.page(c, t('Moderation'), (
       <>
         {tabs(c, open)}
         {!list.length && <p>{kind === 'waiting' ? t('Nothing is waiting.') : t('There are no open reports.')}</p>}
-        {list.map((x) => (
+        {list.map((x, i) => (
           <article class="post">
             <header>
               <span><Author name={x.author} /> {t('in')} <a href={`/posts/${x.id}`}>{x.title}</a> <span class="meta">({x.section})</span></span>
@@ -162,7 +166,7 @@ export function moderationRoutes(app: App, web: Web) {
             {kind === 'waiting'
               ? x.reason && <p class="why">{x.reason}</p>
               : <ul class="why">{x.reports.map((r) => <li><Author name={r.reporter} />: {r.reason}</li>)}</ul>}
-            <div class="body">{raw(renderMarkdown(x.body))}</div>
+            <div class="body">{raw(bodies[i]!)}</div>
             <div class="under tools">
               {kind === 'waiting' ? <Act id={x.id} action="show" label={t('Approve')} back={back} /> : <Act id={x.id} action="dismiss" label={t('Nothing wrong')} back={back} />}
               <Act id={x.id} action="hide" label={x.number === 1 ? t('Hide topic') : t('Hide')} back={back} />
@@ -180,7 +184,7 @@ export function moderationRoutes(app: App, web: Web) {
   const actionName = (a: m.Action) => ({
     approve: t('approved a post in'), hide: t('hid a post in'), show: t('showed a post again in'), delete: t('deleted a post in'),
     pin: t('pinned'), unpin: t('unpinned'), lock: t('locked'), unlock: t('unlocked'), move: t('moved'), merge: t('merged another topic into'),
-    dismiss: t('closed a report in'), warn: t('warned'), suspend: t('suspended'), unsuspend: t('ended the suspension of'),
+    edit: t('edited a post in'), withdraw: t('deleted their own post in'), dismiss: t('closed a report in'), warn: t('warned'), suspend: t('suspended'), unsuspend: t('ended the suspension of'),
   })[a]
   app.get('/moderation/log', async (c) => {
     const sections = web.moderated(c)
@@ -246,6 +250,7 @@ export function moderationRoutes(app: App, web: Web) {
           <p class="meta">{t('Someone who is suspended can read but not write.')}</p>
           <Check name="hide" label={t('Hide everything they wrote in the sections you moderate')} checked={false} />
           <p class="meta">{t('For spam. Each post has to be shown again by itself if you change your mind.')}</p>
+          {member.avatar && <Check name="picture" label={t('Remove their picture')} checked={false} />}
           <button>{t('Save')}</button>
         </form>
         <h2>{t('Earlier warnings')}</h2>
@@ -265,7 +270,7 @@ export function moderationRoutes(app: App, web: Web) {
     if (!reason || reason.length > MAX_REASON) return memberPage(c, t('Give a reason of at most 1,000 characters.'), reason)
     if (!lengths().some(([value]) => value === length)) return memberPage(c, t('Choose how long.'), reason)
     const until = length === '0' ? null : length === 'forever' ? m.FOREVER : new Date(Date.now() + Number(length) * 86_400_000)
-    await m.warn(sql, c.var.who.user!.id, member, { reason, until, hideIn: f.has('hide') ? web.moderated(c) : [] })
+    await m.warn(sql, c.var.who.user!.id, member, { reason, until, hideIn: f.has('hide') ? web.moderated(c) : [], picture: f.has('picture') })
     if (mailReady(forum.settings.all)) {
       const [row] = await sql<{ email: string }[]>`SELECT email FROM users WHERE id = ${member.id}`
       const { name } = forum.settings.all

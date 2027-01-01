@@ -24,6 +24,8 @@ export async function visibleTopic(forum: Forum, c: C, id: string) {
   const reader = readerOf(c, section.id)
   return readable(reader, topic) ? { topic, section, reader } : null
 }
+export type Found = NonNullable<Awaited<ReturnType<typeof visibleTopic>>>
+
 export async function visiblePost(forum: Forum, c: C, id: string) {
   const post = await q.findPost(forum.sql, id)
   const found = post && (await visibleTopic(forum, c, post.topicId))

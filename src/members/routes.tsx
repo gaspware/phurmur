@@ -2,10 +2,12 @@ import type { Child } from 'hono/jsx'
 import { checkPassword } from '../core/crypto.ts'
 import { t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
+import { MAX_AVATAR } from '../core/uploads.ts'
 import { findTopics, listSections, topicPath } from '../forum/queries.ts'
 import type { App, C, Web } from '../web/context.tsx'
 import { listWarnings } from '../moderation/queries.ts'
-import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
+import { version } from '../web/version.ts'
+import { Avatar, Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import * as outside from './outside.ts'
 import {
   createToken, createUser, endSession, findAccount, findMember, findToken, setPassword, takeToken, usernameTaken,
@@ -285,6 +287,9 @@ export function memberRoutes(app: App, web: Web) {
 
   // Your own account
 
+  const emails = () => [
+    ['all', t('about replies in topics I follow, mentions and quotes')], ['mentions', t('only when someone mentions or quotes me')], ['none', t('never')],
+  ] as const
   const accountPage = async (c: C, problem?: string, notice?: string) => {
     const user = c.var.who.user!
     const warnings = await listWarnings(sql, user.id)
@@ -302,7 +307,25 @@ export function memberRoutes(app: App, web: Web) {
             {user.warnings > 0 && <form method="post" action="/account/warnings"><button class="button">{t('I have read this')}</button></form>}
           </>
         )}
-        <form method="post" action="/account/online" class="stack">
+        <p><a href="/drafts">{t('Your drafts')}</a></p>
+        <h2>{t('Picture')}</h2>
+        <div class="row">
+          <Avatar name={user.username} src={user.avatar} />
+          <form method="post" action="/account/avatar" enctype="multipart/form-data" class="row" data-avatar>
+            <label for="image">{t('Square works best, at most 1 MB')}</label>
+            <input id="image" name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+            <button class="button">{t('Use this picture')}</button>
+            {user.avatar && <button class="link" name="action" value="remove">{t('Remove picture')}</button>}
+          </form>
+          <script type="module" src={`/write.js?v=${version}`}></script>
+        </div>
+        <h2>{t('Preferences')}</h2>
+        <form method="post" action="/account/preferences" class="stack">
+          <Check name="autoFollow" label={t('Follow topics I write in')} checked={user.autoFollow} />
+          <label for="emailAbout">{t('Also send me an email')}</label>
+          <select id="emailAbout" name="emailAbout">
+            {emails().map(([value, label]) => <option value={value} selected={value === user.emailAbout}>{label}</option>)}
+          </select>
           <Check name="showOnline" label={t('Show me in the list of who is online')} checked={user.showOnline} />
           <button>{t('Save')}</button>
         </form>
@@ -331,10 +354,30 @@ export function memberRoutes(app: App, web: Web) {
     ), problem ? 400 : 200)
   }
   app.get('/account', (c) => (c.var.who.user ? accountPage(c) : web.toSignIn(c)))
-  app.post('/account/online', async (c) => {
+  app.post('/account/preferences', async (c) => {
     const { user } = c.var.who
     if (!user) return web.toSignIn(c)
-    await sql`UPDATE users SET show_online = ${(await web.form(c)).has('showOnline')} WHERE id = ${user.id}`
+    const f = await web.form(c)
+    const about = emails().find(([value]) => value === f.get('emailAbout'))?.[0] ?? user.emailAbout
+    await sql`UPDATE users SET show_online = ${f.has('showOnline')}, auto_follow = ${f.has('autoFollow')}, email_about = ${about} WHERE id = ${user.id}`
+    return accountPage(c, undefined, t('Saved.'))
+  })
+  app.post('/account/avatar', async (c) => {
+    const { user } = c.var.who
+    if (!user || user.suspended) return web.notFound(c)
+    const f = await web.form(c)
+    const image = f.file('image')
+    let file: string | null = null
+    if (f.get('action') !== 'remove') {
+      if (!image?.size) return accountPage(c, t('Choose an image first.'))
+      if (!web.limits.upload.take(user.id)) return web.tooMany(c)
+      try {
+        file = await forum.uploads.add(user.id, new Uint8Array(await image.arrayBuffer()), MAX_AVATAR)
+      } catch (err) {
+        return accountPage(c, (err as Error).message)
+      }
+    }
+    await sql`UPDATE users SET avatar = ${file} WHERE id = ${user.id}`
     return c.redirect('/account', 303)
   })
   app.post('/account/password', async (c) => {
@@ -362,7 +405,7 @@ export function memberRoutes(app: App, web: Web) {
     const [extra] = await forum.ext.slot('profile', [member], web.slotContext(c))
     return web.page(c, member.username, (
       <>
-        <h1>{member.username}</h1>
+        <h1 class="row"><Avatar name={member.username} src={member.avatar} /> {member.username}</h1>
         <p class="meta">
           {t('Joined')} <Time at={member.createdAt} day />{groups.map((g) => <> <span class="tag">{g.name}</span></>)}
         </p>
@@ -370,6 +413,7 @@ export function memberRoutes(app: App, web: Web) {
         {c.var.who.can('members.warn') && c.var.who.user!.id !== member.id && <p><a href={`/u/${encodeURIComponent(member.username)}/moderate`}>{t('Warn or suspend')}</a></p>}
         <h2>{t('Latest topics')}</h2>
         {topics.length ? <ul>{topics.map((x) => <li><a href={topicPath(x)}>{x.title}</a></li>)}</ul> : <p>{t('None yet.')}</p>}
+        <p><a href={`/search?order=newest&author=${encodeURIComponent(member.username)}`}>{t('Everything they wrote')}</a></p>
       </>
     ), 200, { page: 'profile' })
   })

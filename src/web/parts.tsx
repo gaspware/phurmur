@@ -13,6 +13,11 @@ export const Notice = ({ text }: { text?: string | null }) => (text ? <p class="
 export const Author = ({ name }: { name: string | null }) =>
   name ? <a class="author" href={`/u/${encodeURIComponent(name)}`}>{name}</a> : <span class="author">{t('Deleted member')}</span>
 
+/** Decoration next to the name, so screen readers skip it. */
+export const Avatar = ({ name, src }: { name: string | null; src: string | null }) => (
+  <span class="avatar" aria-hidden="true">{src ? <img src={src} alt="" loading="lazy" /> : (name ?? '?').slice(0, 1).toUpperCase()}</span>
+)
+
 export const Pager = ({ path, page, pages }: { path: string; page: number; pages: number }) =>
   pages < 2 ? null : (
     <nav class="pager" aria-label={t('Pages')}>

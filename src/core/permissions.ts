@@ -16,6 +16,7 @@ export const corePermissions: PermissionDef[] = [
   { id: 'section.view', label: 'See the section and its topics', scope: 'section', defaults: ['guests', 'members', 'moderators'] },
   { id: 'topic.create', label: 'Start topics', scope: 'section', defaults: ['members', 'moderators'] },
   { id: 'reply.create', label: 'Reply to topics', scope: 'section', defaults: ['members', 'moderators'] },
+  { id: 'image.upload', label: 'Add images to posts', scope: 'forum', defaults: ['members', 'moderators'] },
   { id: 'moderate', label: 'Moderate topics and replies', scope: 'section', defaults: ['moderators'] },
   { id: 'members.warn', label: 'Warn and suspend members', scope: 'forum', defaults: ['moderators'] },
 ]

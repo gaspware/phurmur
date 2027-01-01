@@ -147,11 +147,11 @@ test('blocks hide what the person may not see', async () => {
 })
 
 test('people can hide that they are online', async () => {
-  await bo.post('/account/online', {})
+  await bo.post('/account/preferences', {})
   assert.doesNotMatch((await f.admin.get('/')).text, /Online now[\s\S]*href="\/u\/bo">bo<\/a><\/p>/)
   const { text } = await f.admin.get('/')
   assert.doesNotMatch(text.slice(text.indexOf('Online now')), />bo</)
-  await bo.post('/account/online', { showOnline: 'yes' })
+  await bo.post('/account/preferences', { showOnline: 'yes' })
 })
 
 test('own pages', async () => {

@@ -10,8 +10,9 @@ Self-hosted community platform: TypeScript, Hono, PostgreSQL. The build order an
 - Never edit a migration that has been released. Add the next number.
 - Check `can('section.view', id)` wherever topics or sections are shown, and answer "not found" when it fails.
 - Topics and posts have a `state`: `shown`, `waiting` or `hidden`. Load them through `src/forum/access.ts` or the queries with a `Reader`, and count only what is shown. Everything a moderator does goes in the log (`src/moderation/queries.ts`).
+- Forms for writing come from `createWriting` in `src/forum/writing.tsx`. Turn posts into HTML with `renderBodies`, and tell members about things through `src/members/notices.ts`, which checks who may see the section.
 - Text people read goes through `t()` or `tn()`, with the English text as the key.
-- Reading and writing must work without JavaScript. Only the layout editor and previews in `public/*.js` use it, and their text goes in `src/admin/texts.ts`. The Content-Security-Policy forbids inline styles and scripts.
+- Reading and writing must work without JavaScript. `public/write.js` only adds to buttons that work without it. The layout editor and previews in `public/*.js` do need it, and their text goes in `src/admin/texts.ts`. The Content-Security-Policy forbids inline styles and scripts.
 - Nothing specific to Gaspware in the code. Use the settings.
 - Forms are POST and answer with a 303. The CSRF check compares with `BASE_URL`.
 - New dependencies need a good reason and a licence that fits MPL 2.0.

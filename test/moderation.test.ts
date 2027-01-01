@@ -240,7 +240,7 @@ test('warnings and suspensions', async () => {
   for (const path of ['/s/general/new', `/t/${other.id}/reply`, '/x/answers/1/mark', `/posts/${other.post}/report`]) {
     assert.equal((await dee.post(path, { title: 'x', body: 'x', reason: 'x' })).status, 403, path)
   }
-  assert.equal((await dee.post('/account/online', {})).status, 303)
+  assert.equal((await dee.post('/account/preferences', {})).status, 200)
   await mo.post('/u/dee/unsuspend')
   assert.equal((await reply(dee, other.id, 'back')).status, 303)
   await warn(mo, 'dee', { length: 'forever' })

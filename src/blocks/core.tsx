@@ -6,6 +6,7 @@ import { t, tn } from '../core/i18n.ts'
 import { renderMarkdown } from '../core/markdown.ts'
 import type { BlockContext } from '../extensions/api.ts'
 import * as q from '../forum/queries.ts'
+import { unreadSections } from '../forum/reading.ts'
 import { SectionList } from '../forum/parts.tsx'
 import { memberCounts, newMembers, onlineMembers } from '../members/queries.ts'
 import type { Env } from '../web/context.tsx'
@@ -87,7 +88,7 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
         return (
           <>
             {title && <h2>{title}</h2>}
-            {top.length ? <SectionList sections={top} all={all} /> : <p>{t('There is nothing here for you to see yet.')}</p>}
+            {top.length ? <SectionList sections={top} all={all} unread={await unreadSections(sql, c.var.who.user?.id)} /> : <p>{t('There is nothing here for you to see yet.')}</p>}
           </>
         )
       },
