@@ -7,7 +7,7 @@ import { listSections, findSection, slugify, type SectionSummary } from '../foru
 import { NEWCOMER_POSTS } from '../moderation/check.ts'
 import { deleteMember } from '../members/data.ts'
 import { findAccount } from '../members/queries.ts'
-import { callbackUrl, outsideReady } from '../members/outside.ts'
+import { callbackUrl, findIssuer, outsideReady } from '../members/outside.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
@@ -404,6 +404,11 @@ export function adminRoutes(app: App, web: Web) {
     const issuer = v.oidcIssuer && URL.canParse(v.oidcIssuer) ? new URL(v.oidcIssuer) : null
     const local = issuer?.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(issuer.hostname)
     if (v.oidcIssuer && issuer?.protocol !== 'https:' && !local) return signInPage(c, v, t('The address of the service must start with https://.'))
+    if (v.oidcIssuer && v.oidcIssuer !== forum.settings.all.oidcIssuer) {
+      const found = await findIssuer(v.oidcIssuer)
+      if (!found) return signInPage(c, v, t('No account service answers at that address. Look for “issuer” in its settings or guide.'))
+      v.oidcIssuer = found
+    }
     if (v.oidcIssuer && !v.oidcClientId) return signInPage(c, v, t('The service needs a client ID.'))
     if (v.oidcOnly && !v.oidcIssuer) return signInPage(c, v, t('Fill in the service before making it the only way in.'))
     // Without this check an admin could lock everyone out, including themselves.

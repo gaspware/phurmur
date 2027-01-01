@@ -52,7 +52,7 @@ Allowed in `files/`: `.css`, `.woff2`, `.png`, `.jpg`, `.gif`, `.webp`, `.svg`, 
 
 | Page in `layouts` | Areas |
 | --- | --- |
-| `site`, which is on all pages | `header`, `announcement`, `footer` |
+| `site`, which is on all pages | `top`, `header`, `announcement`, `footer`, `bottom` |
 | `home` | `above`, `main`, `side`, `below` |
 | `section`, `topic` | `above`, `side`, `below` |
 | `profile` | `side` |
@@ -64,14 +64,16 @@ A block has a `type`, and optionally `data`, `variants`, `show` (`all`, `guests`
 | Group | Types |
 | --- | --- |
 | Community | `sections`, `latest-topics`, `unanswered`, `popular-topics`, `new-members`, `statistics`, `online`, `invitation` |
-| Content | `banner`, `heading`, `text`, `image`, `button`, `buttons`, `card`, `cards`, `announcement` |
+| Content | `banner`, `heading`, `text`, `image`, `button`, `buttons`, `card`, `cards`, `link-list`, `announcement` |
 | Layout | `columns` |
-| Forum | `brand`, `menu` |
+| Forum | `brand`, `menu`, `site-bar`, `site-footer` |
 | Admin only | `html`, which a theme can't hold |
 
 Blocks from an extension are named `<extension id>-<block>`, such as `answers-open`. On a forum without the extension they are left out.
 
 `sections` can list the sections in its own way with the variant `list`: `forum` (as the `look` says), `list`, `cards`, `compact` or `grouped`. The blocks with topics have `list` too: `lines`, `list`, `cards` or `compact`.
+
+`site-bar` and `site-footer` are for a forum that is one of several sites. They go in `top` and `bottom`, which are as wide as the window, above and below the forum's own header and footer. `links` holds one `Label | address` per line, and a link to the forum itself is marked as the current one. `site-footer` has the slot `lists` for `link-list` blocks. Put them in a theme to use the same ones on more forums.
 
 The simplest way to see a block's fields is to place it in the editor, save the design as a theme and read `theme.json`.
 

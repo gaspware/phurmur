@@ -111,7 +111,10 @@ test('signing in through an outside account service', async (tt) => {
   assert.equal((await f.visitor().post('/auth/start')).status, 404)
   const settings = { oidcIssuer: service.issuer, oidcClientId: 'phurmur', oidcClientSecret: 's', oidcLabel: 'Example' }
   assert.equal((await f.admin.post('/admin/sign-in', { ...settings, signUp: 'yes', oidcOnly: 'yes' })).status, 400)
-  assert.equal((await f.admin.post('/admin/sign-in', { ...settings, signUp: 'yes' })).status, 303)
+  assert.match((await f.admin.post('/admin/sign-in', { ...settings, oidcIssuer: 'http://127.0.0.1:1' })).text, /No account service answers/)
+  // The address is kept the way the service spells it.
+  assert.equal((await f.admin.post('/admin/sign-in', { ...settings, oidcIssuer: `${service.issuer}/`, signUp: 'yes' })).status, 303)
+  assert.match((await f.admin.get('/admin/sign-in')).text, new RegExp(`value="${service.issuer}"`))
 
   const ivy = { sub: '1', email: 'ivy@example.com', email_verified: true, preferred_username: 'i v y!' }
   const v = f.visitor()

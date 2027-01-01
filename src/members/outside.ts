@@ -9,6 +9,22 @@ export type Attempt = { state: string; nonce: string; verifier: string; next: st
 export const outsideReady = (forum: Forum) => !!(forum.settings.all.oidcIssuer && forum.settings.all.oidcClientId)
 export const callbackUrl = (forum: Forum) => `${forum.config.origin}/auth/callback`
 
+/**
+ * The service's own spelling of its address, which sign-in compares letter by letter. People paste it
+ * with or without the last slash, or only the domain. Null when no service answers there.
+ */
+export async function findIssuer(address: string): Promise<string | null> {
+  const plain = address.replace(/\/+$/, '')
+  try {
+    const res = await fetch(`${plain}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(15_000), headers: { accept: 'application/json' } })
+    const { issuer } = (await res.json()) as { issuer?: unknown }
+    // Another address than the one typed in must be the admin's choice.
+    return res.ok && typeof issuer === 'string' && URL.canParse(issuer) && new URL(issuer).origin === new URL(plain).origin ? issuer : null
+  } catch {
+    return null
+  }
+}
+
 const known = new WeakMap<object, Promise<oidc.Configuration>>()
 
 function configuration(forum: Forum): Promise<oidc.Configuration> {

@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import { raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import type { Forum } from '../core/forum.ts'
+import { parseLinks } from '../core/settings.ts'
 import { t, tn } from '../core/i18n.ts'
 import { renderMarkdown } from '../core/markdown.ts'
 import type { BlockContext } from '../extensions/api.ts'
@@ -74,6 +75,21 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
       return <section>{data.title && <h2>{data.title}</h2>}{await topicList(sql, c, { topics, sections: await visible(c), style: styleOf(c, 'topics', variants.list) as TopicStyle })}</section>
     },
   })
+  /** One "Label | address" per line, as under Forum. A line that isn't right is left out. */
+  const linkLines = () => text('links', t('Links, one per line'), { type: 'textarea', help: t('Such as: Shop | https://shop.example.com') })
+  const linksOf = (lines: string) => lines.split('\n').flatMap((line) => {
+    const read = parseLinks(line)
+    return 'links' in read ? read.links : []
+  })
+  const isHere = (url: string) => URL.canParse(url) && new URL(url).origin === forum.config.origin
+  /** The logo of the sites together, or their name when there is none. */
+  const SiteName = ({ image, name, url }: { image: string; name: string; url: string }) => {
+    const shown = image ? <img src={`/images/${image}`} alt={name} /> : name
+    return !shown ? null : url ? <a class="site-name" href={url}>{shown}</a> : <span class="site-name">{shown}</span>
+  }
+  const siteFields = () => [
+    text('image', t('Logo'), { type: 'image' }), text('name', t('Name'), { help: t('Shown when there is no logo, and read aloud to people who can’t see it.') }),
+  ]
   const Links = ({ links }: { links: { label: string; url: string }[] }) => <>{links.map((l) => <a href={l.url}>{l.label}</a>)}</>
   const Button = ({ label, url, quiet }: { label: string; url: string; quiet?: boolean }) =>
     label && url ? <a class={quiet ? 'button quiet' : 'button'} href={url}>{label}</a> : null
@@ -307,6 +323,48 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
         const { headerLinks, footerLinks } = forum.settings.all
         const list = links === 'footer' ? footerLinks : headerLinks
         return list.length ? <nav aria-label={links === 'footer' ? t('Footer') : t('Main')}><Links links={list} /></nav> : null
+      },
+    },
+    {
+      slug: 'site-bar', name: t('Bar shared with your other sites'), category: site, description: t('Logo and links that are the same on all your sites. Place it above the header.'),
+      schema: {
+        fields: [...siteFields(), text('url', t('Link'), { type: 'url' }), linkLines()],
+        variants: [pick('last', t('Last link'), { plain: t('Like the others'), outlined: t('With a frame') })],
+      },
+      render: ({ image, name, url, links }) => {
+        const list = linksOf(links)
+        if (!image && !name && !list.length) return null
+        return (
+          <>
+            <SiteName image={image} name={name} url={url} />
+            {list.length > 0 && (
+              <>
+                <button type="button" popovertarget="site-links">{t('Menu')}</button>
+                <nav id="site-links" popover="auto" aria-label={name || t('Our sites')}>
+                  {list.map((l) => <a href={l.url} aria-current={isHere(l.url) ? 'true' : undefined}>{l.label}</a>)}
+                </nav>
+              </>
+            )}
+          </>
+        )
+      },
+    },
+    {
+      slug: 'site-footer', name: t('Footer shared with your other sites'), category: site, description: t('Logo, a line of text and lists of links. Place it below the footer.'),
+      schema: { fields: [...siteFields(), text('text', t('Text'), { type: 'textarea' })], slots: ['lists'] },
+      render: ({ image, name, text }, { slots }) => (image || name || text || slots.lists!.length ? (
+        <div class="wrap">
+          <div><SiteName image={image} name={name} url="" />{text && markdown(text)}</div>
+          {slots.lists}
+        </div>
+      ) : null),
+    },
+    {
+      slug: 'link-list', name: t('List of links'), category: content, description: t('A title with links below it'),
+      schema: { fields: [text('title', t('Title')), linkLines()] },
+      render: ({ title, links }) => {
+        const list = linksOf(links)
+        return list.length ? <nav aria-label={title || undefined}>{title && <h2>{title}</h2>}<Links links={list} /></nav> : null
       },
     },
   ]

@@ -81,6 +81,28 @@ main > h2 { margin-top: 2.5rem; }
   .account .start span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
+/* What the forum shares with other sites. A theme can give these their own colours. */
+.b-site-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.5rem; padding-inline: max(1rem, (100% - var(--ph-width)) / 2); background: var(--ph-panel); border-bottom: 1px solid var(--ph-line); }
+.site-name { font: 700 1.1rem/1.4 var(--ph-font-heading); color: inherit; text-decoration: none; }
+.block .site-name img { display: block; height: 2.25rem; width: auto; max-width: 14rem; object-fit: contain; border-radius: 0; }
+.b-site-bar button { display: none; }
+.b-site-bar nav a { color: var(--ph-quiet); font-weight: 600; text-decoration: none; }
+.b-site-bar nav a:is(:hover, [aria-current]) { color: var(--ph-text); }
+.b-site-bar nav { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.5rem; width: auto; height: auto; margin: 0; padding: 0; border: 0; overflow: visible; background: none; color: inherit; }
+.v-last-outlined nav a:last-child { padding: .3rem .9rem; border: 1px solid var(--ph-line); border-radius: 2rem; }
+@media (max-width: 60rem) {
+  .b-site-bar button { display: block; padding: .35rem .9rem; border: 1px solid var(--ph-line); border-radius: 2rem; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+  .b-site-bar nav:not(:popover-open) { display: none; }
+  .b-site-bar nav { position: fixed; inset: 3.5rem 0 auto; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; width: 100%; max-height: calc(100dvh - 3.5rem); padding: .5rem 1rem 1.25rem; overflow-y: auto; background: var(--ph-panel); border-bottom: 1px solid var(--ph-line); }
+  .b-site-bar nav a { padding-block: .8rem; border-bottom: 1px solid var(--ph-line); }
+  .v-last-outlined nav a:last-child { margin-top: 1rem; padding-block: .7rem; text-align: center; }
+}
+.b-site-footer { padding-block: 2.5rem; background: var(--ph-panel); border-top: 1px solid var(--ph-line); color: var(--ph-quiet); }
+.b-site-footer > .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 2rem; }
+.b-link-list h2 { margin-bottom: .4rem; font-size: 1rem; color: var(--ph-text); }
+.b-link-list a { display: block; width: fit-content; padding-block: .25rem; color: inherit; text-decoration: none; }
+.b-link-list a:hover { color: var(--ph-text); text-decoration: underline; }
+
 body > footer { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; padding-block: 1.25rem; border-top: 1px solid var(--ph-line); color: var(--ph-quiet); font-size: .9rem; }
 .crumbs, .meta { color: var(--ph-quiet); font-size: .9rem; }
 .crumbs, .meta { margin: 0; }

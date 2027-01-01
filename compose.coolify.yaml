@@ -1,0 +1,44 @@
+# For Coolify. The steps are in docs/COOLIFY.md. On other servers, use compose.yaml.
+services:
+  phurmur:
+    build: .
+    restart: unless-stopped
+    # It runs as an ordinary user and needs no special rights.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # Coolify asks for this one: https:// and the same domain as under Domains, without a port.
+      BASE_URL: ${BASE_URL:?}
+      # Coolify makes the password and keeps it.
+      DATABASE_URL: postgres://phurmur:${SERVICE_PASSWORD_64_DATABASE}@db:5432/phurmur
+      PORT: "3000"
+      # Coolify's proxy is always in front.
+      TRUST_PROXY: "true"
+      SAFE_MODE: ${SAFE_MODE:-false}
+      SKIP_BACKUP: ${SKIP_BACKUP:-false}
+    volumes:
+      # Images, themes, extensions, backups, and the key for stored passwords.
+      - data:/data
+    # No ports: only the proxy can reach it.
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: phurmur
+      POSTGRES_DB: phurmur
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_DATABASE}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U phurmur"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  data:
+  db:
