@@ -187,6 +187,84 @@ test('merging keeps the order, and old links lead to the new place', async () =>
   assert.equal((await merge(c.id, hidden.id)).status, 400)
 })
 
+test('moving posts to another topic, and into a new one', async () => {
+  const [bo, cy] = [await f.member('bob'), await f.member('cyd')]
+  const [a, b] = [await write(cy, 'Long talk'), await write(bo, 'Other talk')]
+  await reply(bo, a.id, 'about a')
+  await reply(bo, a.id, 'off topic 1')
+  await reply(cy, b.id, 'in b')
+  await reply(cy, a.id, 'off topic 2')
+  const [p2, p3, p4] = [await postId(a.id, 2), await postId(a.id, 3), await postId(a.id, 4)]
+  const go = (who: Person, fields: Record<string, string>, ...ids: string[]) => who.post(`/t/${a.id}/posts`, { ...fields, ...Object.fromEntries(ids.map((x) => [`pick-${x}`, 'on'])) })
+  assert.equal((await go(cy, { action: 'hide' }, p2)).status, 404)
+  assert.doesNotMatch((await cy.get(`${a.path}?pick`)).text, /class="pick"/)
+  assert.match((await mo.get(`${a.path}?pick`)).text, /class="pick"/)
+  const general = String(await sectionId('general'))
+  assert.equal((await go(mo, { action: 'split', title: 'New', section: general })).status, 400)
+  assert.equal((await go(mo, { action: 'split', title: 'New', section: general }, a.post, p3)).status, 400)
+  assert.equal((await go(mo, { action: 'split', title: '', section: general }, p3)).status, 400)
+  assert.equal((await go(mo, { action: 'split', title: 'New', section: String(await sectionId('staff')) }, p3)).status, 400)
+  assert.equal((await go(mo, { action: 'split', title: 'New', section: general }, b.post)).status, 400)
+
+  const made = await go(mo, { action: 'split', title: 'Off topic', section: general }, p3, p4)
+  assert.match(made.location!, /^\/t\/\d+\/off-topic$/)
+  const id = made.location!.split('/')[2]!
+  const rows = async (topic: string) => (await f.sql`SELECT number, body FROM posts WHERE topic_id = ${topic} ORDER BY number`).map((p) => `${p.number} ${p.body}`)
+  assert.deepEqual(await rows(id), ['1 off topic 1', '2 off topic 2'])
+  assert.deepEqual(await rows(a.id), ['1 Text', '2 about a'])
+  assert.deepEqual([...(await f.sql`SELECT author_id, reply_count, last_number FROM topics WHERE id = ${id}`)], [{ author_id: bo.id, reply_count: 1, last_number: 2 }])
+  assert.equal((await cy.get(`/posts/${p4}`)).location, `${made.location}#post-2`)
+  assert.equal((await reply(cy, id, 'more')).location, `${made.location}#post-3`)
+  // The next reply in the old topic doesn't take a number that was used.
+  assert.equal((await reply(cy, a.id, 'goes on')).location, `${a.path}#post-5`)
+  // Notifications about the posts go along.
+  assert.equal((await f.sql`SELECT 1 FROM notifications n JOIN posts p ON p.id = n.post_id WHERE n.topic_id <> p.topic_id`).length, 0)
+
+  // Into a topic that started later: its first post stays the first.
+  assert.equal((await go(mo, { action: 'move', into: b.path }, p2)).location, b.path)
+  assert.deepEqual(await rows(b.id), ['1 Text', '2 about a', '3 in b'])
+  assert.equal((await go(mo, { action: 'move', into: a.path }, await postId(a.id, 5))).status, 400)
+  // A hidden post can't be the start of a topic.
+  const last = await postId(a.id, 5)
+  await act(mo, last, 'hide')
+  assert.equal((await go(mo, { action: 'split', title: 'X', section: general }, last)).status, 400)
+  assert.equal((await go(mo, { action: 'show' }, last)).status, 303)
+  assert.match((await cy.get(a.path)).text, /goes on/)
+  assert.match((await mo.get('/moderation/log')).text, /moved posts into[\s\S]*moved posts to the new topic/)
+})
+
+test('several topics and waiting posts at once', async () => {
+  const cy = await f.member('cyx')
+  const [a, b, c] = [await write(cy, 'Bulk one'), await write(cy, 'Bulk two'), await write(cy, 'Bulk three')]
+  const go = (who: Person, fields: Record<string, string>, ...ids: string[]) => who.post('/s/general/moderate', { ...fields, ...Object.fromEntries(ids.map((x) => [`pick-${x}`, 'on'])) })
+  assert.equal((await go(cy, { action: 'lock' }, a.id)).status, 404)
+  assert.match((await mo.get('/s/general?pick')).text, /class="pick"[^>]*form="picked"|form="picked"/)
+  assert.doesNotMatch((await cy.get('/s/general?pick')).text, /form="picked"/)
+  assert.equal((await go(mo, { action: 'lock' })).status, 400)
+  assert.equal((await go(mo, { action: 'lock' }, a.id, b.id)).status, 303)
+  const states = async () => (await f.sql`SELECT locked, state, section_id FROM topics WHERE id = ANY (${[a.id, b.id, c.id]}::bigint[]) ORDER BY id`)
+  assert.deepEqual((await states()).map((x) => x.locked), [true, true, false])
+  await go(mo, { action: 'hide' }, b.id, c.id)
+  assert.deepEqual((await states()).map((x) => x.state), ['shown', 'hidden', 'hidden'])
+  await go(mo, { action: 'show' }, b.id, c.id)
+  assert.equal((await go(mo, { action: 'move', section: String(await sectionId('staff')) }, a.id)).status, 400)
+  await f.admin.post('/admin/sections', { name: 'Elsewhere' })
+  await go(mo, { action: 'move', section: String(await sectionId('elsewhere')) }, a.id, b.id)
+  // What is in another section by now isn't touched from here.
+  await go(mo, { action: 'hide' }, a.id)
+  assert.deepEqual((await states()).map((x) => x.state), ['shown', 'shown', 'shown'])
+  assert.equal(String((await states())[1]!.section_id), String(await sectionId('elsewhere')))
+
+  await settings({ approveFirst: 9 })
+  const kim = await f.member('kim')
+  const [d, e] = [await write(kim, 'Waits one'), await write(kim, 'Waits two')]
+  assert.match((await mo.get('/moderation')).text, /form="picked"/)
+  await mo.post('/moderation/posts', { action: 'show', back: 'waiting', [`pick-${d.post}`]: 'on', [`pick-${e.post}`]: 'on' })
+  for (const x of [d, e]) assert.equal((await cy.get(x.path)).status, 200)
+  assert.equal((await cy.post('/moderation/posts', { action: 'hide', [`pick-${d.post}`]: 'on' })).status, 404)
+  await settings({ approveFirst: 0 })
+})
+
 test('reports', async () => {
   const topic = await write(bo, 'Buy my things')
   const report = (who: Person, reason = 'This is an advert') => who.post(`/posts/${topic.post}/report`, { reason })

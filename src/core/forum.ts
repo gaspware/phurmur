@@ -13,6 +13,7 @@ import { Devices } from '../members/devices.ts'
 import { MailIn, mailInReady } from '../members/mail-in.ts'
 import { levelsJob } from '../members/levels.ts'
 import { Notices } from '../members/notices.ts'
+import { Spam } from '../members/spam.ts'
 import { sendSummaries } from '../members/summary.ts'
 import { cleanConversations } from '../messages/queries.ts'
 import { Backups } from '../backup/backups.ts'
@@ -44,6 +45,7 @@ export class Forum {
   readonly notices: Notices
   readonly devices: Devices
   readonly mailIn: MailIn
+  readonly spam: Spam
   readonly previews: Previews
   readonly themes: Themes
   readonly blocks: BlockTypes
@@ -63,6 +65,7 @@ export class Forum {
     this.devices = new Devices(this)
     this.stats = new Stats(sql)
     this.mailIn = new MailIn(this)
+    this.spam = new Spam(this)
     this.previews = new Previews(this)
     this.themes = new Themes(this)
     this.blocks = new BlockTypes(this)

@@ -68,6 +68,7 @@ export async function renameTag(db: Db, tag: Tag, name: string) {
   const other = await findTag(db, { slug })
   if (!other || other.id === tag.id) return void (await db`UPDATE tags SET name = ${name}, slug = ${slug} WHERE id = ${tag.id}`)
   await db`INSERT INTO topic_tags (topic_id, tag_id, position) SELECT topic_id, ${other.id}, position FROM topic_tags WHERE tag_id = ${tag.id} ON CONFLICT DO NOTHING`
+  await db`INSERT INTO watches (user_id, tag_id) SELECT user_id, ${other.id} FROM watches WHERE tag_id = ${tag.id} ON CONFLICT DO NOTHING`
   await db`DELETE FROM tags WHERE id = ${tag.id}`
 }
 export const removeTag = (db: Db, id: string) => db`DELETE FROM tags WHERE id = ${id}`

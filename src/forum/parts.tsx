@@ -1,6 +1,6 @@
 import { t, tn } from '../core/i18n.ts'
 import type { Db } from '../db/client.ts'
-import { StateTag } from '../moderation/parts.tsx'
+import { Pick, StateTag } from '../moderation/parts.tsx'
 import type { Forum } from '../core/forum.ts'
 import { slotContext, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
@@ -129,8 +129,10 @@ export async function sectionList(db: Db, c: C, { sections, all, style }: { sect
 }
 
 /** Topics in one of three ways. With sections, each topic says where it is. */
-export async function topicList(forum: Forum, c: C, { topics, style, sections, toUnread }: {
+export async function topicList(forum: Forum, c: C, { topics, style, sections, toUnread, picking }: {
   topics: q.Topic[]; style: TopicStyle; sections?: q.Section[]; toUnread?: boolean
+  /** With a box before each title, for moderators who do something with several. */
+  picking?: boolean
 }) {
   const db = forum.sql
   const ids = topics.map((x) => x.id)
@@ -141,6 +143,7 @@ export async function topicList(forum: Forum, c: C, { topics, style, sections, t
   type Item = (typeof items)[number]
   const Title = ({ x, isNew, href, added }: Item) => (
     <h2>
+      {picking && <Pick id={x.id} label={x.title} />}
       {x.pinned && <span class="flag" title={t('Pinned')}><Icon name="pin" /><span class="unseen">{t('Pinned')}</span></span>}
       {x.locked && <span class="flag" title={t('Locked')}><Icon name="lock" /><span class="unseen">{t('Locked')}</span></span>}
       <a href={href}>{x.title}</a> {isNew && !toUnread && <New href={`/unread/${x.id}`} />} <StateTag state={x.state} />{added.length > 0 && <span class="added">{added}</span>}

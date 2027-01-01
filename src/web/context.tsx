@@ -94,10 +94,11 @@ export function createWeb(forum: Forum) {
     },
 
     /** Who attempts are counted for. */
-    address(c: C): string {
+    address: (c: C): string => oneNetwork(web.ip(c)),
+    ip(c: C): string {
       // The last entry is the one our own proxy added. Earlier ones can be made up.
       const forwarded = config.trustProxy && c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()
-      return oneNetwork(forwarded || getConnInfo(c).remote.address || 'unknown')
+      return forwarded || getConnInfo(c).remote.address || 'unknown'
     },
 
     /** A whole page. The view says which layout surrounds the content; without one there is only the header and footer. */

@@ -14,6 +14,7 @@ import * as q from './queries.ts'
 import { firstUnread, listUnread, markAllRead } from './reading.ts'
 import { renderBodies } from './render.ts'
 import { search, toQuery } from './search.ts'
+import { WatchButton, watches } from './watching.tsx'
 
 /** Finding things: search, what is unread, and feeds. */
 export function findingRoutes(app: App, web: Web) {
@@ -177,7 +178,10 @@ export function findingRoutes(app: App, web: Web) {
     return web.page(c, tag.name, (
       <>
         <nav class="crumbs" aria-label={t('Where you are')}><a href="/tags">{t('All tags')}</a></nav>
-        <h1>{tag.name}</h1>
+        <div class="heading">
+          <h1>{tag.name}</h1>
+          {readerId && <WatchButton kind="tag" id={tag.id} on={await watches(sql, readerId, 'tag', tag.id)} title={t('Hear about new topics with this tag')} />}
+        </div>
         {await topicList(forum, c, { topics, sections: visible, style: listStyles(web, c).topics })}
         <Pager path={tagPath(tag)} page={page} pages={q.pageOf(total)} />
       </>
@@ -190,7 +194,7 @@ export function findingRoutes(app: App, web: Web) {
     const guests = forum.permissions.groupsOf(null)
     return forum.permissions.sections.filter((id) => forum.permissions.can(guests, 'section.view', id))
   }
-  const robots = ['/admin', '/account', '/drafts', '/join', '/moderation', '/new', '/notifications', '/posts/', '/s/*/new', '/saved', '/search', '/sign-in', '/sign-up', '/unread', '/unsubscribe', '/*?*quote=']
+  const robots = ['/admin', '/account', '/drafts', '/following', '/join', '/moderation', '/new', '/notifications', '/posts/', '/s/*/new', '/saved', '/search', '/sign-in', '/sign-up', '/unread', '/unsubscribe', '/*?*quote=']
   app.get('/robots.txt', (c) => {
     c.header('Cache-Control', 'public, max-age=3600')
     return c.text(`User-agent: *\n${robots.map((x) => `Disallow: ${x}\n`).join('')}\nSitemap: ${forum.config.origin}/sitemap.xml\n`)

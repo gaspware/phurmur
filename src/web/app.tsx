@@ -21,6 +21,8 @@ import type { Forum } from '../core/forum.ts'
 import { inLanguage, t, wantedLanguage } from '../core/i18n.ts'
 import { extensionRoutes } from '../extensions/routes.tsx'
 import { findingRoutes } from '../forum/finding.tsx'
+import { identityRoutes } from '../members/identity.tsx'
+import { watchingRoutes } from '../forum/watching.tsx'
 import { forumRoutes } from '../forum/routes.tsx'
 import { frameHosts } from '../forum/previews.ts'
 import { findSession, hasUsers, type SessionUser } from '../members/queries.ts'
@@ -195,6 +197,8 @@ export function createApp(forum: Forum, setupCode: string) {
   noticeRoutes(app, web)
   liveRoute(app, web)
   findingRoutes(app, web)
+  watchingRoutes(app, web)
+  identityRoutes(app, web)
   forumRoutes(app, web)
   extensionRoutes(app, web)
   adminRoutes(app, web)

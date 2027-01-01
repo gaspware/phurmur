@@ -15,7 +15,7 @@ import { newCodes, removeWay, setApp, takeCode, twoStepOf } from './two-step.ts'
 /** How long after showing who you are you can change how the account is protected. */
 const PROVED_FOR = 15 * 60_000
 export const proved = (c: C) => c.var.who.user!.provedAt.getTime() > Date.now() - PROVED_FOR
-const afterProof = (next: string | undefined) => (next === '/account/keys' ? next : '/account/two-step')
+const afterProof = (next: string | undefined) => (next === '/account/keys' || next === '/account/email' ? next : '/account/two-step')
 type Question = { what: 'sign-in' | 'second' | 'prove' | 'add'; userId: string | null; next?: string }
 
 /** So that someone who didn't do it themselves finds out. */
@@ -102,7 +102,7 @@ export function securityRoutes(app: App, web: Web) {
     return web.page(c, t('Is it you?'), (
       <>
         <h1>{t('Is it you?')}</h1>
-        <p>{t('This changes how your account is protected, so show once more who you are.')}</p>
+        <p>{t('This changes your account, so show once more who you are.')}</p>
         <Problem text={problem} />
         {ways.passkeys.length > 0 && <PasskeyButton what="prove" label={t('Use a passkey')} next={afterProof(c.req.query('next'))} />}
         {user.twoStep || (user.hasPassword && passwordsOn(forum)) ? (

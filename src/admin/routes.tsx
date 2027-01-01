@@ -7,7 +7,9 @@ import { listSections, findSection, slugify, type SectionSummary } from '../foru
 import { NEWCOMER_POSTS } from '../moderation/check.ts'
 import { updateLevels, usualLevels } from '../members/levels.ts'
 import { deleteMember } from '../members/data.ts'
-import { findAccount } from '../members/queries.ts'
+import { changeEmail, changeUsername, findAccount, validEmail, validUsername } from '../members/queries.ts'
+import { tellChange } from '../members/security.tsx'
+import { formatQuestions, parseQuestions } from '../members/spam.ts'
 import { needsSecond, removeWay } from '../members/two-step.ts'
 import { log } from '../moderation/queries.ts'
 import { callbackUrl, findIssuer, outsideReady } from '../members/outside.ts'
@@ -416,7 +418,12 @@ export function adminRoutes(app: App, web: Web) {
     if (!m) return web.notFound(c)
     return show(c, m.username, (
       <>
-        <p>{m.email}</p>
+        <form method="post" action={`/admin/members/${m.id}/identity`} class="stack">
+          <Field name="username" label={t('Username')} value={m.username} required maxlength={30} autocomplete="off" />
+          <Field name="email" label={t('Email')} type="email" value={m.email} required maxlength={254} autocomplete="off" />
+          <button>{t('Save')}</button>
+        </form>
+        <h2>{t('Groups')}</h2>
         <form method="post" class="stack">
           {joinable().map((g) => <Check name={`group-${g.id}`} label={groupName(g)} checked={m.groups.includes(g.id)} />)}
           <button>{t('Save groups')}</button>
@@ -457,6 +464,24 @@ export function adminRoutes(app: App, web: Web) {
     return ok ? saved(c, `/admin/members/${id}`) : memberPage(c, id, t('The forum needs at least one admin.'))
   })
 
+  app.post(`/admin/members/:id${ID}/identity`, async (c) => {
+    const account = await findAccount(sql, { id: c.req.param('id') })
+    if (!account) return web.notFound(c)
+    const { username, email } = (await web.form(c)).values('username', 'email')
+    const actorId = c.var.who.user!.id
+    if (username !== account.username) {
+      if (!validUsername(username)) return memberPage(c, account.id, t('A username is 2 to 30 letters, numbers, - or _.'))
+      if (!(await changeUsername(sql, actorId, account, username))) return memberPage(c, account.id, t('That username is taken.'))
+    }
+    if (email !== account.email) {
+      if (!validEmail(email)) return memberPage(c, account.id, t('That email address doesn’t look right.'))
+      if (!(await changeEmail(sql, account.id, email))) return memberPage(c, account.id, t('Another member uses that email address.'))
+      await log(sql, { actorId, action: 'email-change', subject: username, userId: account.id })
+      await inLanguage(account.language, () => tellChange(forum, account.email, t('An admin changed the email address of your account.'), '/account'))
+    }
+    return saved(c, `/admin/members/${account.id}`)
+  })
+
   app.post(`/admin/members/:id${ID}/two-step`, async (c) => {
     const account = await findAccount(sql, { id: c.req.param('id') })
     if (!account) return web.notFound(c)
@@ -493,18 +518,31 @@ export function adminRoutes(app: App, web: Web) {
         {number('newcomerLinks', t('Links in a newcomer’s post'), t('A post with more links than this waits for a moderator.'))}
         <Field name="heldWords" label={t('Words that make a post wait, one per line')} rows={5} value={v?.heldWords ?? s.heldWords.join('\n')} help={t('Also matches inside longer words.')} />
         <p class="meta">{t('None of this applies to moderators. Who moderates is set under Groups, or for one section under Sections.')}</p>
+        <h2>{t('Signing up')}</h2>
+        <Field name="questions" label={t('Questions when someone signs up with email, one per line')} rows={4} value={v?.questions ?? formatQuestions(s.signUpQuestions)} placeholder={t('What colour is the sky on a clear day? | blue')}
+          help={t('Write the question, a | and the answer. More answers can follow, each after a |. One of the questions is asked. Choose something your members know and a program doesn’t.')} />
+        <Field name="blockedDomains" label={t('Email domains that can’t sign up, one per line')} rows={3} value={v?.blockedDomains ?? s.blockedDomains.join('\n')} placeholder="example.com" />
+        <Check name="checkSpammers" label={t('Refuse known spammers')} checked={v ? v.checkSpammers === 'yes' : s.checkSpammers} />
+        <p class="meta">{t('Asks stopforumspam.org about everyone who signs up. It gets their network address and a hash of their email address, so say so in your privacy policy.')}</p>
+        <Check name="renames" label={t('Members can change their username')} checked={v ? v.renames === 'yes' : s.renames} />
         <button>{t('Save')}</button>
       </form>
     ), problem)
   }
   app.get('/admin/moderation', (c) => moderationPage(c))
   app.post('/admin/moderation', async (c) => {
-    const v = (await web.form(c)).values('approveFirst', 'newcomerPerHour', 'newcomerLinks', 'heldWords')
+    const f = await web.form(c)
+    const v = { ...f.values('approveFirst', 'newcomerPerHour', 'newcomerLinks', 'heldWords', 'questions', 'blockedDomains'), checkSpammers: f.has('checkSpammers') ? 'yes' : 'no', renames: f.has('renames') ? 'yes' : 'no' }
     const [approveFirst, newcomerPerHour, newcomerLinks] = [v.approveFirst, v.newcomerPerHour, v.newcomerLinks].map((n) => (/^\d{1,4}$/.test(n) ? Number(n) : NaN)) as [number, number, number]
     if ([approveFirst, newcomerPerHour, newcomerLinks].some(Number.isNaN)) return moderationPage(c, v, t('Use whole numbers, from 0 to 9999.'))
     if (newcomerPerHour < 1) return moderationPage(c, v, t('Newcomers must be able to write at least one post an hour.'))
     const heldWords = [...new Set(v.heldWords.split('\n').map((w) => w.trim()).filter(Boolean))].slice(0, 1000)
-    await forum.settings.save(sql, { approveFirst, newcomerPerHour, newcomerLinks, heldWords })
+    const read = parseQuestions(v.questions)
+    if ('error' in read) return moderationPage(c, v, t('This line needs a question, a | and an answer: {line}', { line: read.error }))
+    const blockedDomains = [...new Set(v.blockedDomains.toLowerCase().split(/[\s,]+/).map((x) => x.replace(/^@|^\*\./, '')).filter(Boolean))].slice(0, 5000)
+    await forum.settings.save(sql, {
+      approveFirst, newcomerPerHour, newcomerLinks, heldWords, signUpQuestions: read.questions.slice(0, 100), blockedDomains, checkSpammers: f.has('checkSpammers'), renames: f.has('renames'),
+    })
     return saved(c, '/admin/moderation')
   })
 

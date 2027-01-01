@@ -5,6 +5,9 @@ import type { Post, State, Topic } from '../forum/queries.ts'
 export type Action =
   | 'approve' | 'hide' | 'show' | 'delete' | 'pin' | 'unpin' | 'lock' | 'unlock' | 'move' | 'merge' | 'dismiss'
   | 'edit' | 'withdraw' | 'warn' | 'suspend' | 'unsuspend' | 'remove' | 'extension' | 'dismiss-message' | 'two-step-off'
+  | 'rename' | 'email-change' | 'spammer' | 'split' | 'move-posts'
+/** What is done to a member, and not in a section. */
+export const memberActions: Action[] = ['warn', 'suspend', 'unsuspend', 'remove', 'dismiss-message', 'two-step-off', 'rename', 'email-change', 'spammer']
 type Entry = {
   actorId: string; action: Action; subject: string; detail?: string
   sectionId?: string | null; topicId?: string | null; postId?: string | null; userId?: string | null
@@ -91,6 +94,43 @@ export const mergeTopics = (sql: Sql, actorId: string, from: Topic, into: Topic)
   return true
 })
 
+/**
+ * Takes replies out of a topic and puts them into another one, or into a new topic when into is a title and a section.
+ * In the new topic the first of them becomes the first post. Null when something changed in the meantime.
+ */
+export const movePosts = (
+  sql: Sql, actorId: string, from: Topic, postIds: string[], into: Topic | { title: string; sectionId: string },
+): Promise<string | null> => sql.begin(async (tx) => {
+  const old = 'id' in into ? into : null
+  const places = old ? [from.id, old.id] : [from.id]
+  const found = await tx`SELECT id FROM topics WHERE id = ANY (${places}::bigint[]) AND state = 'shown' ORDER BY id FOR UPDATE`
+  const posts = await tx<{ id: string; authorId: string | null; state: State }[]>`SELECT id, author_id AS "authorId", state FROM posts
+    WHERE id = ANY (${postIds}::bigint[]) AND topic_id = ${from.id} AND number > 1 ORDER BY number FOR UPDATE`
+  // A topic has the state of its first post, so that one has to be shown.
+  if (found.length !== places.length || !posts.length || (!old && posts[0]!.state !== 'shown')) return null
+  const ids = posts.map((p) => p.id)
+  const to = old?.id ?? (await tx<{ id: string }[]>`INSERT INTO topics (section_id, author_id, title, created_at)
+    SELECT ${into.sectionId}, author_id, ${into.title}, created_at FROM posts WHERE id = ${ids[0]!} RETURNING id`)[0]!.id
+  // First out of the way, because a number can only be used once at any moment. The first post of a topic stays the first.
+  await tx`
+    UPDATE posts p SET topic_id = ${to}, number = o.n + 1000000000
+    FROM (SELECT id, row_number() OVER (ORDER BY topic_id = ${to} AND number = 1 DESC, created_at, id)::int AS n
+      FROM posts WHERE topic_id = ${to} OR id = ANY (${ids}::bigint[])) o
+    WHERE o.id = p.id`
+  await tx`UPDATE posts SET number = number - 1000000000 WHERE topic_id = ${to}`
+  if (!old) {
+    await tx`INSERT INTO follows (user_id, topic_id) SELECT DISTINCT u.id, ${to}::bigint FROM posts p JOIN users u ON u.id = p.author_id AND u.auto_follow WHERE p.topic_id = ${to} ON CONFLICT DO NOTHING`
+    await tx`INSERT INTO topic_reads (user_id, topic_id, read_at) SELECT user_id, ${to}, read_at FROM topic_reads WHERE topic_id = ${from.id}`
+  }
+  // A member has one unread notification about replies in a topic, so a second one goes.
+  await tx`DELETE FROM notifications n WHERE post_id = ANY (${ids}::bigint[]) AND kind = 'reply' AND seen_at IS NULL
+    AND EXISTS (SELECT 1 FROM notifications WHERE kind = 'reply' AND seen_at IS NULL AND user_id = n.user_id AND topic_id = ${to})`
+  await tx`UPDATE notifications SET topic_id = ${to} WHERE post_id = ANY (${ids}::bigint[])`
+  await recount(tx, [from.id, to])
+  await log(tx, { actorId, action: old ? 'move-posts' : 'split', subject: into.title, detail: from.title, sectionId: into.sectionId, topicId: to })
+  return to
+})
+
 // Reports
 
 export const addReport = (db: Db, postId: string, reporterId: string, reason: string) => db`
@@ -139,7 +179,7 @@ export type LogEntry = {
 export const listLog = (db: Db, sections: string[], members: boolean, before: string | null) => db<LogEntry[]>`
   SELECT l.id, l.at, a.username AS actor, l.action, l.subject, l.detail, l.topic_id AS "topicId", m.username
   FROM moderation_log l LEFT JOIN users a ON a.id = l.actor_id LEFT JOIN users m ON m.id = l.user_id
-  WHERE (l.section_id = ANY (${sections}::bigint[]) ${members ? db`OR l.action IN ('warn', 'suspend', 'unsuspend', 'remove', 'dismiss-message', 'two-step-off')` : db``})
+  WHERE (l.section_id = ANY (${sections}::bigint[]) ${members ? db`OR l.action = ANY (${memberActions})` : db``})
     ${before ? db`AND l.id < ${before}` : db``}
   ORDER BY l.id DESC LIMIT 50`
 
@@ -156,14 +196,23 @@ export async function suspensionOf(db: Db, userId: string): Promise<Date | null>
   return row?.until ?? null
 }
 
-/** Warns a member, and suspends them when until is set. Hides what they wrote in the given sections. */
+/** How much someone wrote: topics, replies, and private messages. */
+export const countWritten = async (db: Db, userId: string) => (await db<{ topics: number; replies: number; messages: number }[]>`
+  SELECT (SELECT count(*)::int FROM topics WHERE author_id = ${userId}) AS topics, (SELECT count(*)::int FROM posts WHERE author_id = ${userId} AND number > 1) AS replies,
+    (SELECT count(*)::int FROM messages WHERE author_id = ${userId}) AS messages`)[0]!
+
+/**
+ * Warns a member, and suspends them when until is set. Hides what they wrote in the given sections.
+ * For a spammer their private messages are deleted too, because there is no hiding those.
+ */
 export const warn = (
-  sql: Sql, actorId: string, member: Member, { reason, until, hideIn, picture }: { reason: string; until: Date | null; hideIn: string[]; picture?: boolean },
+  sql: Sql, actorId: string, member: Member, { reason, until, hideIn, picture, spam }: { reason: string; until: Date | null; hideIn: string[]; picture?: boolean; spam?: boolean },
 ) => sql.begin(async (tx) => {
   await tx`INSERT INTO warnings (user_id, reason) VALUES (${member.id}, ${reason})`
   if (until) await tx`UPDATE users SET suspended_until = ${until}, suspended_reason = ${reason} WHERE id = ${member.id}`
-  await log(tx, { actorId, action: until ? 'suspend' : 'warn', subject: member.username, detail: reason, userId: member.id })
+  await log(tx, { actorId, action: spam ? 'spammer' : until ? 'suspend' : 'warn', subject: member.username, detail: reason, userId: member.id })
   if (picture) await tx`UPDATE users SET avatar = NULL WHERE id = ${member.id}`
+  if (spam) await tx`DELETE FROM messages WHERE author_id = ${member.id}`
   if (!hideIn.length) return
   const topics = await tx<{ id: string; title: string; sectionId: string }[]>`
     UPDATE topics SET state = 'hidden' WHERE author_id = ${member.id} AND state <> 'hidden' AND section_id = ANY (${hideIn}::bigint[])
