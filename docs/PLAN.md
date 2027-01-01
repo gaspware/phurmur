@@ -15,7 +15,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 9. **0.9 Usability and design** (done): the forum feels modern, easy and intuitive, on a phone as well as a computer. The admin chooses how sections and subsections are listed: classic list, cards, compact, or grouped under headings. Topic lists get the same kind of choice. Posts are written in a visual editor that shows the text as it will be published, with buttons for headings, bold, lists, links, quotes, code, tables and images. Posts stay stored as Markdown, and the plain text box stays for those who prefer it or have no JavaScript.
 10. **0.10 Beta**: the first real community opens on it. Before that: a Compose file and guide for Coolify, and a header and footer shared with the community's other sites (done).
 11. **0.11 Finding and keeping** (done): tags on topics, saving posts for later, ignoring a member, hidden spoiler text, files other than images, link previews and embedded video, and a sitemap and previews for search engines and shared links.
-12. **0.12 Private and safe**: private messages between two or more members, and two-step sign-in with an app or a passkey.
+12. **0.12 Private and safe** (done): private messages between two or more members, and two-step sign-in with an app or a passkey.
 13. **0.13 Live**: new posts and notifications without reloading, push notifications, email summaries, and replying by email.
 14. **0.14 Growing**: trust levels that give members more rights by themselves, statistics for admins, an API for other programs, and more languages.
 15. **0.15 Official extensions**, each in its own repository: badges, voting on answers and suggestions, articles, and assigning topics to moderators. What they need that the extension API lacks is added to it, so they also test it before it is fixed.
@@ -52,6 +52,13 @@ Later: paid extensions, import from other forum software.
 - **Tags count only what the reader can see**, so the name of a tag used in a hidden section doesn't show.
 - **Ignoring is private and partial.** Topics leave the lists and posts are folded, but both can be opened, or a conversation would make no sense. Moderators can't be ignored, and see everything in the sections they moderate.
 - **Sitemap, feeds and data for search engines hold what visitors see**, whoever asks.
+- **Private messages are private, also from admins.** No page shows them to anyone outside the conversation. A member can report one message, and moderators then see only that one. They aren't encrypted, so whoever runs the server can read the database. Files and images in them have an address nobody can guess, but someone who gets that address can open it.
+- **Emails about a private message don't say what is in it**, only who wrote.
+- **Nobody is added to a conversation later**, because that would show them what was said before. A new conversation does it instead.
+- **A passkey signs in by itself** when it was unlocked with a fingerprint, face or PIN, because that is two steps already. After a password, touching the key is enough.
+- **Having an app or a passkey turns two-step sign-in on.** There is no separate switch to forget. It also applies after a reset by email and after signing in through an outside service.
+- **Passkeys are checked with Node.js itself.** Phurmur doesn't ask who made the key, so the large part of the standard about certificates isn't needed.
+- **Passkeys belong to the forum's domain.** They stop working when it moves to another one, and passwords don't.
 - **Updates are never installed by themselves.** The admin is told and presses the button, because an extension is trusted code.
 - **Updates only come from where the package came from.** Another marketplace, or a file, can hold something else under the same id.
 - **The checksum comes from the marketplace too**, so it protects against a damaged or swapped file, not against a marketplace that was taken over. Signed listings can be added later.

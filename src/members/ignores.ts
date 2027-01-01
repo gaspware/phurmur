@@ -1,4 +1,5 @@
 import type { Forum } from '../core/forum.ts'
+import { isStaff } from '../core/permissions.ts'
 import type { Db } from '../db/client.ts'
 
 /** Leaves out what members wrote whom this person ignores. Table t or p has an author_id. */
@@ -17,5 +18,5 @@ export const setIgnored = (db: Db, userId: string, other: string, on: boolean) =
 /** What those who run the forum say has to reach everyone. */
 export async function mayBeIgnored({ sql, permissions }: Forum, memberId: string) {
   const groups = permissions.groupsOf((await sql<{ id: string }[]>`SELECT group_id AS id FROM user_groups WHERE user_id = ${memberId}`).map((x) => x.id))
-  return !groups.some((g) => g.system === 'admins') && !permissions.can(groups, 'members.warn') && !permissions.sections.some((id) => permissions.can(groups, 'moderate', id))
+  return !isStaff(permissions, groups)
 }

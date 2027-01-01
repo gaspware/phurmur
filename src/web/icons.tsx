@@ -2,6 +2,7 @@
 const shapes = {
   search: <><circle cx="11" cy="11" r="7" /><path d="m16.5 16.5 4.5 4.5" /></>,
   bell: <><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10Z" /><path d="M10 20h4" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   reply: <path d="m9 7-5 5 5 5M4 12h10a6 6 0 0 1 6 6v1" />,
   quote: <path d="M5 17c3-1 4-3 4-6H4V6h6v5M14 17c3-1 4-3 4-6h-5V6h6v5" />,

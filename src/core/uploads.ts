@@ -60,6 +60,7 @@ export class Uploads {
     const gone = await this.sql<{ file: string }[]>`
       DELETE FROM uploads up WHERE (up.created_at < now() - interval '1 day' OR up.user_id IS NULL)
         AND NOT EXISTS (SELECT 1 FROM post_uploads WHERE file = up.file)
+        AND NOT EXISTS (SELECT 1 FROM message_uploads WHERE file = up.file)
         AND NOT EXISTS (SELECT 1 FROM users WHERE avatar = up.file)
         AND NOT EXISTS (SELECT 1 FROM link_previews WHERE image = up.file)
         AND NOT EXISTS (SELECT 1 FROM drafts WHERE strpos(body, up.file) > 0)
@@ -68,8 +69,13 @@ export class Uploads {
   }
 }
 
+const uploadsIn = (body: string) => [...body.matchAll(/\/uploads\/([0-9a-f]{32}\.\w+)/g)].map((m) => m[1]!)
 /** Remembers which images and files a post has. Ones an edit took out stay, for the earlier version. */
 export const keepUploads = (db: Db, postId: string, body: string) => {
-  const files = [...body.matchAll(/\/uploads\/([0-9a-f]{32}\.\w+)/g)].map((m) => m[1]!)
+  const files = uploadsIn(body)
   return files.length ? db`INSERT INTO post_uploads (post_id, file) SELECT ${postId}, file FROM uploads WHERE file = ANY (${files}) ON CONFLICT DO NOTHING` : null
+}
+export const keepMessageUploads = (db: Db, messageId: string, body: string) => {
+  const files = uploadsIn(body)
+  return files.length ? db`INSERT INTO message_uploads (message_id, file) SELECT ${messageId}, file FROM uploads WHERE file = ANY (${files}) ON CONFLICT DO NOTHING` : null
 }

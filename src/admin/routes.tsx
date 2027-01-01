@@ -7,6 +7,8 @@ import { listSections, findSection, slugify, type SectionSummary } from '../foru
 import { NEWCOMER_POSTS } from '../moderation/check.ts'
 import { deleteMember } from '../members/data.ts'
 import { findAccount } from '../members/queries.ts'
+import { needsSecond, removeWay } from '../members/two-step.ts'
+import { log } from '../moderation/queries.ts'
 import { callbackUrl, findIssuer, outsideReady } from '../members/outside.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
@@ -311,6 +313,15 @@ export function adminRoutes(app: App, web: Web) {
           {joinable().map((g) => <Check name={`group-${g.id}`} label={g.name} checked={m.groups.includes(g.id)} />)}
           <button>{t('Save groups')}</button>
         </form>
+        {(await needsSecond(sql, m.id)) && (
+          <>
+            <h2>{t('Two-step sign-in')}</h2>
+            <form method="post" action={`/admin/members/${m.id}/two-step`} class="stack">
+              <p>{t('It is on. Turn it off only when the member has lost their phone, and you are sure it is really them who asks.')}</p>
+              <button>{t('Turn it off')}</button>
+            </form>
+          </>
+        )}
         <h2>{t('Delete this account')}</h2>
         <form method="post" action={`/admin/members/${m.id}/remove`} class="stack">
           <p>{t('For when a member asks for it. Someone who breaks the rules can be suspended instead, from their profile. A deleted account can’t be brought back.')}</p>
@@ -336,6 +347,18 @@ export function adminRoutes(app: App, web: Web) {
       return true
     })
     return ok ? saved(c, `/admin/members/${id}`) : memberPage(c, id, t('The forum needs at least one admin.'))
+  })
+
+  app.post(`/admin/members/:id${ID}/two-step`, async (c) => {
+    const account = await findAccount(sql, { id: c.req.param('id') })
+    if (!account) return web.notFound(c)
+    await removeWay(sql, account.id, 'all')
+    await log(sql, { actorId: c.var.who.user!.id, action: 'two-step-off', subject: account.username, userId: account.id })
+    if (mailReady(forum.settings.all)) await forum.mail({
+      to: account.email, subject: t('The protection of your account at {name} changed', { name: forum.settings.all.name }),
+      text: t('An admin turned off two-step sign-in for you. Turn it on again here: {url}', { url: `${forum.config.origin}/account/two-step` }),
+    })
+    return saved(c, `/admin/members/${account.id}`)
   })
 
   app.post(`/admin/members/:id${ID}/remove`, async (c) => {
@@ -393,6 +416,10 @@ export function adminRoutes(app: App, web: Web) {
         <Field name="oidcClientSecret" label={t('Client secret')} type="password" autocomplete="off" help={s.oidcClientSecret ? t('Saved. Leave empty to keep it.') : undefined} />
         <Field name="oidcLabel" label={t('Name shown on the button')} value={v?.oidcLabel ?? s.oidcLabel} maxlength={40} />
         <Check name="oidcOnly" label={t('This is the only way to sign in')} checked={v ? v.oidcOnly === 'yes' : s.oidcOnly} />
+        <h2>{t('Two-step sign-in')}</h2>
+        <p>{t('Every member can turn it on for themselves under Account.')}</p>
+        <Check name="staffTwoStep" label={t('Moderators and admins must use it')} checked={v ? v.staffTwoStep === 'yes' : s.staffTwoStep} />
+        <p class="meta">{t('They can’t do anything else until they have set it up. It doesn’t apply to those who only sign in with the outside service.')}</p>
         <button>{t('Save')}</button>
       </form>
     ), problem)
@@ -400,7 +427,7 @@ export function adminRoutes(app: App, web: Web) {
   app.get('/admin/sign-in', (c) => signInPage(c))
   app.post('/admin/sign-in', async (c) => {
     const f = await web.form(c)
-    const v = f.values('signUp', 'oidcIssuer', 'oidcClientId', 'oidcLabel', 'oidcOnly')
+    const v = f.values('signUp', 'oidcIssuer', 'oidcClientId', 'oidcLabel', 'oidcOnly', 'staffTwoStep')
     const issuer = v.oidcIssuer && URL.canParse(v.oidcIssuer) ? new URL(v.oidcIssuer) : null
     const local = issuer?.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(issuer.hostname)
     if (v.oidcIssuer && issuer?.protocol !== 'https:' && !local) return signInPage(c, v, t('The address of the service must start with https://.'))
@@ -419,7 +446,7 @@ export function adminRoutes(app: App, web: Web) {
     const secret = f.keep('oidcClientSecret')
     await forum.settings.save(sql, {
       signUp: v.signUp === 'yes', oidcIssuer: v.oidcIssuer, oidcClientId: v.oidcClientId, oidcLabel: v.oidcLabel.slice(0, 40),
-      oidcOnly: v.oidcOnly === 'yes', ...(secret ? { oidcClientSecret: secret } : {}),
+      oidcOnly: v.oidcOnly === 'yes', staffTwoStep: v.staffTwoStep === 'yes', ...(secret ? { oidcClientSecret: secret } : {}),
     })
     return saved(c, '/admin/sign-in')
   })

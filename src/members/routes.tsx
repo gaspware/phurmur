@@ -7,6 +7,7 @@ import { listIgnored, mayBeIgnored, setIgnored } from './ignores.ts'
 import { findTopics, listSections, topicPath } from '../forum/queries.ts'
 import type { App, C, Web } from '../web/context.tsx'
 import { listWarnings } from '../moderation/queries.ts'
+import { Icon } from '../web/icons.tsx'
 import { version } from '../web/version.ts'
 import { Author, Avatar, Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import { deleteMember, exportMember } from './data.ts'
@@ -15,13 +16,15 @@ import {
   createToken, createUser, endSession, findAccount, findMember, findToken, setPassword, takeToken, usernameTaken,
   validEmail, validPassword, validUsername, suggestMembers, type Account,
 } from './queries.ts'
+import { PasskeyButton, securityRoutes } from './security.tsx'
 import { credentialProblem } from './setup.tsx'
 
 export function memberRoutes(app: App, web: Web) {
   const { forum } = web
   const { sql, config } = forum
   const settings = () => forum.settings.all
-  const passwordsOn = () => !(settings().oidcOnly && outside.outsideReady(forum)) || config.safeMode
+  const passwordsOn = () => outside.passwordsOn(forum)
+  securityRoutes(app, web)
   const signUpOn = () => settings().signUp && passwordsOn() && mailReady(settings())
   const outsideLabel = () => settings().oidcLabel || t('another account')
 
@@ -61,6 +64,7 @@ export function memberRoutes(app: App, web: Web) {
           {mailReady(settings()) && <p><a href="/forgot">{t('Forgot your password?')}</a></p>}
         </form>
       )}
+      {passwordsOn() && <PasskeyButton what="sign-in" label={t('Sign in with a passkey')} next={next} />}
       {signUpOn() && <p>{t('New here?')} <a href="/sign-up">{t('Create an account')}</a></p>}
     </>
   ), problem ? 401 : 200)
@@ -81,8 +85,7 @@ export function memberRoutes(app: App, web: Web) {
     }
     if (!account.confirmed) return signInPage(c, next, f.get('name'), t('Open the link in the email we sent you first.'))
     web.limits.signIn.clear(from)
-    await web.startSession(c, account.id)
-    return c.redirect(next, 303)
+    return web.enter(c, account.id, next)
   })
   app.post('/sign-out', async (c) => {
     const token = web.cookie.get(c, 'session')
@@ -195,8 +198,7 @@ export function memberRoutes(app: App, web: Web) {
     const before = await findAccount(sql, { id: token.userId! })
     await setPassword(sql, token.userId!, password)
     if (!before?.confirmed) await forum.memberJoined(token.userId!)
-    await web.startSession(c, token.userId!)
-    return c.redirect('/', 303)
+    return web.enter(c, token.userId!, '/')
   })
 
   // Signing in through an outside account service
@@ -241,8 +243,7 @@ export function memberRoutes(app: App, web: Web) {
       return c.redirect('/account')
     }
     if (known) {
-      await web.startSession(c, known.userId)
-      return c.redirect(web.localPath(attempt.next))
+      return web.enter(c, known.userId, web.localPath(attempt.next))
     }
     if (!validEmail(who.email) || !who.emailVerified) {
       return web.message(c, 400, t('Your email isn’t confirmed'), t('Confirm your email address at {service} first, then sign in again.', { service: outsideLabel() }))
@@ -330,6 +331,10 @@ export function memberRoutes(app: App, web: Web) {
           <select id="emailAbout" name="emailAbout">
             {emails().map(([value, label]) => <option value={value} selected={value === user.emailAbout}>{label}</option>)}
           </select>
+          <label for="messagesFrom">{t('Who can start a private conversation with me')}</label>
+          <select id="messagesFrom" name="messagesFrom">
+            <option value="all">{t('Every member')}</option><option value="staff" selected={user.messagesFrom === 'staff'}>{t('Only moderators and admins')}</option>
+          </select>
           <Check name="showOnline" label={t('Show me in the list of who is online')} checked={user.showOnline} />
           <button>{t('Save')}</button>
         </form>
@@ -356,6 +361,8 @@ export function memberRoutes(app: App, web: Web) {
             </ul>
           </>
         )}
+        <h2>{t('Two-step sign-in')}</h2>
+        <p>{user.twoStep ? t('It is on.') : t('It is off. Turn it on to keep others out, even when they know your password.')} <a href="/account/two-step">{t('Apps, passkeys and other devices')}</a></p>
         {user.hasPassword && passwordsOn() && (
           <>
             <h2>{t('Change password')}</h2>
@@ -377,7 +384,8 @@ export function memberRoutes(app: App, web: Web) {
     if (!user) return web.toSignIn(c)
     const f = await web.form(c)
     const about = emails().find(([value]) => value === f.get('emailAbout'))?.[0] ?? user.emailAbout
-    await sql`UPDATE users SET show_online = ${f.has('showOnline')}, auto_follow = ${f.has('autoFollow')}, email_about = ${about} WHERE id = ${user.id}`
+    await sql`UPDATE users SET show_online = ${f.has('showOnline')}, auto_follow = ${f.has('autoFollow')}, email_about = ${about},
+      messages_from = ${f.has('messagesFrom') ? (f.get('messagesFrom') === 'staff' ? 'staff' : 'all') : user.messagesFrom} WHERE id = ${user.id}`
     return accountPage(c, undefined, t('Saved.'))
   })
   app.post('/account/avatar', async (c) => {
@@ -420,14 +428,14 @@ export function memberRoutes(app: App, web: Web) {
         <h1>{t('Your data')}</h1>
         <Problem text={problem} />
         <h2>{t('Download')}</h2>
-        <p>{t('A zip file with your profile, everything you wrote, your images and your settings.')}</p>
+        <p>{t('A zip file with your profile, everything you wrote, your private messages, your images and your settings.')}</p>
         <form method="post" action="/account/data/download"><button class="button">{t('Download my data')}</button></form>
         <h2>{t('Delete your account')}</h2>
         {user.suspended ? <p>{t('You are suspended, so ask an admin to delete your account.')}</p> : (
           <form method="post" action="/account/data/delete" class="stack">
             <p>{t('Your profile, email address, drafts and notifications are deleted at once and can’t be brought back. What others quoted from you stays in their posts. Backups of the forum may still have your data until they are replaced.')}</p>
             <Check name="posts" label={t('Also delete everything I wrote')} checked={false} />
-            <p class="meta">{t('Otherwise your posts stay, without your name. A topic that others answered stays either way, but without your text.')}</p>
+            <p class="meta">{t('Otherwise your posts and private messages stay, without your name. A topic that others answered stays either way, but without your text.')}</p>
             {user.hasPassword && passwordsOn()
               ? <Field name="password" label={t('Password')} type="password" required maxlength={200} autocomplete="current-password" />
               : <Field name="username" label={t('Type your username, {username}, to confirm', { username: user.username })} required maxlength={30} autocomplete="off" />}
@@ -499,6 +507,7 @@ export function memberRoutes(app: App, web: Web) {
         </p>
         {extra}
         {c.var.who.can('members.warn') && c.var.who.user!.id !== member.id && <p><a href={`/u/${encodeURIComponent(member.username)}/moderate`}>{t('Warn or suspend')}</a></p>}
+        {user && user.id !== member.id && c.var.who.can('message.send') && <p><a class="button" href={`/messages/new?to=${encodeURIComponent(member.username)}`}><Icon name="mail" />{t('Send a message')}</a></p>}
         {mayIgnore && (
           <form method="post" action={`/u/${encodeURIComponent(member.username)}/ignore`}>
             {ignored ? <p>{t('You ignore {name}. Their topics stay out of your lists, their posts are folded, and you get no notifications about them.', { name: member.username })}</p> : null}

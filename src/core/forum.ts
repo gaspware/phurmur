@@ -10,6 +10,7 @@ import * as q from '../forum/queries.ts'
 import { cleanTags } from '../forum/tags.ts'
 import { cleanUp, createUser, findMember } from '../members/queries.ts'
 import { Notices } from '../members/notices.ts'
+import { cleanConversations } from '../messages/queries.ts'
 import { Backups } from '../backup/backups.ts'
 import { Marketplace } from '../marketplace/marketplace.ts'
 import { openVault, type Vault } from './crypto.ts'
@@ -58,6 +59,7 @@ export class Forum {
     const own: Record<string, JobHandler> = {
       mail: (mail: Mail) => sendMail(this.settings.all, mail),
       notices: (data) => this.notices.mail(data),
+      'message-mail': (data) => this.notices.mailMessage(data),
       'link-preview': (data) => this.previews.load(data),
     }
     this.jobs.handler = (name) => own[name] ?? this.ext.job(name)
@@ -65,6 +67,7 @@ export class Forum {
       await cleanUp(sql)
       await this.uploads.cleanUp()
       await cleanTags(sql)
+      await cleanConversations(sql)
     } }, { name: 'marketplace', minutes: 24 * 60, run: () => this.marketplace.check() },
     ...(this.settings.all.checkVersion ? [{ name: 'version', minutes: 24 * 60, run: () => this.updates.check() }] : []),
     ...(this.settings.all.dailyBackup ? [{ name: 'backup', minutes: 24 * 60, run: () => this.dailyBackup() }] : []), ...this.ext.schedules()]

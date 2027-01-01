@@ -137,8 +137,10 @@ export function createWriting(web: Web) {
   }
 
   /** The form. Publishing is the first button, because Enter in the title presses that one. */
-  const WriteForm = ({ c, v, label, button, place, action, title, id }: {
+  const WriteForm = ({ c, v, label, button, place, action, title, id, head }: {
     c: C; v: Written; label: string; button: string; place: Place | null; action?: string; title?: boolean; id?: string
+    /** Fields above the text. */
+    head?: Child
   }) => {
     const [images, files] = [c.var.who.can('image.upload'), c.var.who.can('file.upload') && forum.settings.all.fileTypes.length > 0]
     return (
@@ -156,11 +158,12 @@ export function createWriting(web: Web) {
           data-images={images ? 'yes' : undefined} data-files={files ? 'yes' : undefined}>
           <Problem text={v.problem} />
           {v.notice && <p class="notice" role="status">{v.notice}</p>}
+          {head}
           {title && <Field name="title" label={t('Title')} value={v.title} required maxlength={MAX_TITLE} />}
           {title && (
             <>
               <Field name="tags" label={t('Tags')} value={v.tags} maxlength={MAX_TAG_TEXT} autocomplete="off" help={t('Up to five words others can find the topic by, with commas between them.')} />
-              <div class="tag-choices" data-tags></div>
+              <div class="tag-choices" data-choices="tags"></div>
             </>
           )}
           <Field name="body" label={label} value={v.body} rows={9} required maxlength={MAX_BODY}

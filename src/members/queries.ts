@@ -1,6 +1,7 @@
 import { hashPassword, hashToken, newToken } from '../core/crypto.ts'
 import type { Db, Sql } from '../db/client.ts'
 import type { Member } from '../extensions/api.ts'
+import { hasTwoStep } from './two-step.ts'
 
 export const SESSION_DAYS = 30
 /** Letters and numbers of any language, - and _. */
@@ -11,6 +12,9 @@ export const validEmail = (email: string) => email.length <= 254 && /^[^\s@<>"]+
 export const validPassword = (password: string) => password.length >= 12 && password.length <= 200
 
 export type SessionUser = Member & { email: string; hasPassword: boolean; showOnline: boolean; groups: string[]; seenAt: Date
+  /** When they last showed who they are in this session. */
+  provedAt: Date
+  twoStep: boolean; messagesFrom: 'all' | 'staff'
   emailAbout: 'all' | 'mentions' | 'none'; autoFollow: boolean
   /** Null when not suspended. */
   suspended: { until: Date; reason: string } | null
@@ -77,6 +81,7 @@ export async function findSession(db: Db, token: string): Promise<SessionUser | 
   const [row] = await db<(Omit<SessionUser, 'suspended'> & { until: Date | null; reason: string | null })[]>`
     SELECT u.id, u.username, u.email, u.created_at AS "createdAt", '/uploads/' || u.avatar AS avatar, u.password_hash IS NOT NULL AS "hasPassword",
       u.show_online AS "showOnline", u.email_about AS "emailAbout", u.auto_follow AS "autoFollow", s.last_seen_at AS "seenAt",
+      s.proved_at AS "provedAt", ${hasTwoStep(db)} AS "twoStep", u.messages_from AS "messagesFrom",
       CASE WHEN u.suspended_until > now() THEN u.suspended_until END AS until, u.suspended_reason AS reason,
       (SELECT count(*)::int FROM warnings WHERE user_id = u.id AND seen_at IS NULL) AS warnings,
       ARRAY(SELECT group_id FROM user_groups WHERE user_id = u.id) AS groups
@@ -94,7 +99,7 @@ export const endSession = (db: Db, token: string) => db`DELETE FROM sessions WHE
 
 // Links that work once
 
-type Purpose = 'confirm' | 'reset' | 'outside'
+type Purpose = 'confirm' | 'reset' | 'outside' | 'second' | 'passkey'
 export type Token<T> = { userId: string | null; data: T }
 
 export async function createToken(db: Db, purpose: Purpose, minutes: number, userId: string | null, data: object = {}) {

@@ -4,7 +4,7 @@ import type { Post, State, Topic } from '../forum/queries.ts'
 
 export type Action =
   | 'approve' | 'hide' | 'show' | 'delete' | 'pin' | 'unpin' | 'lock' | 'unlock' | 'move' | 'merge' | 'dismiss'
-  | 'edit' | 'withdraw' | 'warn' | 'suspend' | 'unsuspend' | 'remove' | 'extension'
+  | 'edit' | 'withdraw' | 'warn' | 'suspend' | 'unsuspend' | 'remove' | 'extension' | 'dismiss-message' | 'two-step-off'
 type Entry = {
   actorId: string; action: Action; subject: string; detail?: string
   sectionId?: string | null; topicId?: string | null; postId?: string | null; userId?: string | null
@@ -139,7 +139,7 @@ export type LogEntry = {
 export const listLog = (db: Db, sections: string[], members: boolean, before: string | null) => db<LogEntry[]>`
   SELECT l.id, l.at, a.username AS actor, l.action, l.subject, l.detail, l.topic_id AS "topicId", m.username
   FROM moderation_log l LEFT JOIN users a ON a.id = l.actor_id LEFT JOIN users m ON m.id = l.user_id
-  WHERE (l.section_id = ANY (${sections}::bigint[]) ${members ? db`OR l.action IN ('warn', 'suspend', 'unsuspend', 'remove')` : db``})
+  WHERE (l.section_id = ANY (${sections}::bigint[]) ${members ? db`OR l.action IN ('warn', 'suspend', 'unsuspend', 'remove', 'dismiss-message', 'two-step-off')` : db``})
     ${before ? db`AND l.id < ${before}` : db``}
   ORDER BY l.id DESC LIMIT 50`
 

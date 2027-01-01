@@ -7,6 +7,7 @@ import { postPath, topicPath } from '../forum/queries.ts'
 import { findMember } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Author, Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
+import { countReported, listReported } from '../messages/queries.ts'
 import { Act } from './parts.tsx'
 import * as m from './queries.ts'
 
@@ -146,17 +147,24 @@ export function moderationRoutes(app: App, web: Web) {
       </nav>
     </>
   )
+  /** What is open in these sections, and the private messages that were reported for those who can warn members. */
+  const counted = async (c: C, sections: string[]) => {
+    const open = await m.countOpen(sql, sections)
+    return c.var.who.can('members.warn') ? { ...open, reports: open.reports + (await countReported(sql)) } : open
+  }
   const queue = async (c: C, kind: 'waiting' | 'reports') => {
     const sections = web.moderated(c)
-    if (!sections.length) return web.notFound(c)
-    const [open, list] = await Promise.all([m.countOpen(sql, sections), (kind === 'waiting' ? m.listWaiting : m.listReported)(sql, sections)])
+    if (!sections.length && !c.var.who.can('members.warn')) return web.notFound(c)
+    const messages = kind === 'reports' && c.var.who.can('members.warn') ? await listReported(sql) : []
+    const said = await renderBodies(sql, messages.map((x) => x.body))
+    const [open, list] = await Promise.all([counted(c, sections), (kind === 'waiting' ? m.listWaiting : m.listReported)(sql, sections)])
     const bodies = await renderBodies(sql, list.map((x) => x.body))
     const back = c.req.path
     const warn = c.var.who.can('members.warn')
     return web.page(c, t('Moderation'), (
       <>
         {tabs(c, open)}
-        {!list.length && <p>{kind === 'waiting' ? t('Nothing is waiting.') : t('There are no open reports.')}</p>}
+        {!list.length && !messages.length && <p>{kind === 'waiting' ? t('Nothing is waiting.') : t('There are no open reports.')}</p>}
         {list.map((x, i) => (
           <article class="post">
             <header>
@@ -174,6 +182,17 @@ export function moderationRoutes(app: App, web: Web) {
             </div>
           </article>
         ))}
+        {messages.map((x, i) => (
+          <article class="post">
+            <header><span><Author name={x.author} /> {t('in a private message')}</span><span class="meta"><Time at={x.createdAt} /></span></header>
+            <ul class="why">{x.reports.map((r) => <li><Author name={r.reporter} />: {r.reason}</li>)}</ul>
+            <div class="body">{raw(said[i]!)}</div>
+            <div class="under tools">
+              <form method="post" action={`/messages/report/${x.id}/close`}><button class="link">{t('Close the report')}</button></form>
+              {x.author && <a href={`/u/${encodeURIComponent(x.author)}/moderate`}>{t('Warn')}</a>}
+            </div>
+          </article>
+        ))}
         {list.length === 50 && <p class="meta">{t('These are the oldest 50. The next ones show when they are done.')}</p>}
       </>
     ))
@@ -185,13 +204,14 @@ export function moderationRoutes(app: App, web: Web) {
     approve: t('approved a post in'), hide: t('hid a post in'), show: t('showed a post again in'), delete: t('deleted a post in'),
     pin: t('pinned'), unpin: t('unpinned'), lock: t('locked'), unlock: t('unlocked'), move: t('moved'), merge: t('merged another topic into'),
     edit: t('edited a post in'), withdraw: t('deleted their own post in'), dismiss: t('closed a report in'), warn: t('warned'), suspend: t('suspended'), unsuspend: t('ended the suspension of'), remove: t('deleted the account of'),
+    'dismiss-message': t('closed a report about a private message from'), 'two-step-off': t('turned off two-step sign-in for'),
     extension: t('changed something in'),
   })[a]
   app.get('/moderation/log', async (c) => {
     const sections = web.moderated(c)
-    if (!sections.length) return web.notFound(c)
+    if (!sections.length && !c.var.who.can('members.warn')) return web.notFound(c)
     const before = /^[1-9]\d{0,17}$/.exec(c.req.query('before') ?? '')?.[0] ?? null
-    const [open, list] = await Promise.all([m.countOpen(sql, sections), m.listLog(sql, sections, c.var.who.can('members.warn'), before)])
+    const [open, list] = await Promise.all([counted(c, sections), m.listLog(sql, sections, c.var.who.can('members.warn'), before)])
     return web.page(c, t('Moderation'), (
       <>
         {tabs(c, open)}
@@ -201,7 +221,7 @@ export function moderationRoutes(app: App, web: Web) {
               <li>
                 <div>
                   <Author name={l.actor} /> {actionName(l.action)}{' '}
-                  {l.topicId ? <a href={`/t/${l.topicId}`}>{l.subject}</a> : ['warn', 'suspend', 'unsuspend'].includes(l.action) && l.username ? <Author name={l.username} /> : l.subject}
+                  {l.topicId ? <a href={`/t/${l.topicId}`}>{l.subject}</a> : ['warn', 'suspend', 'unsuspend', 'dismiss-message', 'two-step-off'].includes(l.action) && l.username ? <Author name={l.username} /> : l.subject}
                   {l.detail && <p class="meta">{l.detail}</p>}
                 </div>
                 <p class="meta"><Time at={l.at} exact /></p>
