@@ -4,7 +4,7 @@ Extension API version **1**. It may still change until Phurmur 1.0.0.
 
 An extension is a folder, packed as a zip, with a manifest and a JavaScript file. It runs inside Phurmur with full access, so people must trust it. The admin sees what it asks for before turning it on, and an update that asks for more has to be approved again.
 
-The best example is [`extensions/answers`](../extensions/answers), which comes with Phurmur.
+The best examples come with Phurmur: [`extensions/answers`](../extensions/answers) is the shortest, [`extensions/reactions`](../extensions/reactions) sends notifications, and [`extensions/polls`](../extensions/polls) has forms and several tables.
 
 ## The smallest one
 
@@ -25,6 +25,8 @@ export default (phurmur) => {
 ```
 
 Zip the folder and install it under Admin → Extensions. The function runs when the extension is turned on, when its settings change and when Phurmur starts. It may be async and has 10 seconds.
+
+To offer it to others, list it in a marketplace. [MARKETPLACE.md](MARKETPLACE.md) says what Phurmur expects from one.
 
 Put packages you use into your own files with a bundler. Nothing is installed on the server.
 
@@ -124,7 +126,9 @@ Reads don't check permissions, so ask `can` before showing the result. They leav
 A topic has `pinned` and `locked`. A moderator can move a topic to another section or merge it into another one. A post keeps its `id` then, but gets a new `topicId` and `number`.
 
 - `phurmur.topics`: `get(id)`, `newest({ sectionId, memberId, limit })`, `url(topic, postNumber)`, `create({ sectionId, memberId, title, body })`
-- `phurmur.posts`: `get(id)`, `reply({ topicId, memberId, body })`
+- `phurmur.posts`: `get(id)`, `reply({ topicId, memberId, body })`, and for what members write or moderators do in your own forms:
+  - `check({ sectionId, memberId, text })` applies the spam limits to text that isn't a post. It gives `problem`, a message for the member, or `hold`, the reason a post like it would wait for a moderator. Refuse the text then, unless the member may `moderate` the section.
+  - `moderated({ post, memberId, what })` adds a line to the moderators' log. Use it when a moderator changes something that belongs to someone else.
 - `phurmur.sections`: `list()`
 - `phurmur.members`: `get(id)`, and `mail(id, { subject, text })`, which doesn't show you the address
 - `phurmur.notify(memberId, { text, path })` adds a line to the member's notifications. `path` is a page on this forum, such as `phurmur.topics.url(topic)`. Only send it to members who may see that page.

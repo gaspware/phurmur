@@ -10,6 +10,9 @@ import { connect, type Sql } from '../db/client.ts'
 import { migrate } from '../db/migrate.ts'
 import * as q from '../forum/queries.ts'
 import { findMember } from '../members/queries.ts'
+import { checkPost } from '../moderation/check.ts'
+import type { FromMarketplace, Origin } from '../marketplace/marketplace.ts'
+import { log as logModeration } from '../moderation/queries.ts'
 import type { BlockContext, CheckResult, Events, ExtensionApi, Html, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
 import { parseManifest, type Capability, type Manifest } from './manifest.ts'
 import { unpack } from './package.ts'
@@ -17,7 +20,7 @@ import { unpack } from './package.ts'
 type Row = {
   id: string; version: string; folder: string | null; enabled: boolean
   approved: { capabilities: string[]; hosts: string[] }; settings: Record<string, unknown>; error: string | null
-}
+} & FromMarketplace
 type SlotDef = { prepare?: (items: any[], ctx: SlotContext) => unknown; render: (item: any, ctx: SlotContext, prepared: any) => Html | Promise<Html> }
 type Route = { method: string; parts: string[]; handle: (request: RouteRequest) => RouteResult | Promise<RouteResult> }
 type BlockDef = BlockInfo & { render: (data: Record<string, any>, context: BlockContext) => Html | Promise<Html> }
@@ -43,7 +46,7 @@ type Loaded = {
 export type Installed = {
   manifest: Manifest; bundled: boolean; enabled: boolean; running: boolean
   error: string | null; settings: Record<string, unknown>
-}
+} & FromMarketplace
 
 const bundledDir = fileURLToPath(new URL('../../extensions/', import.meta.url))
 const schemaOf = (id: string) => `ext_${id.replaceAll('-', '_')}`
@@ -83,6 +86,7 @@ export class ExtensionHost {
         found.push({
           manifest, bundled: !row?.folder, enabled: row?.enabled ?? false, error: row?.error ?? null,
           running: this.#loaded.some((x) => x.manifest.id === id), settings: this.#settings(manifest, row?.settings ?? {}),
+          source: row?.source ?? null, latest: row?.latest ?? null, withdrawn: row?.withdrawn ?? null,
         })
       } catch (err) {
         this.forum.report(`extension ${id}`, err)
@@ -104,8 +108,9 @@ export class ExtensionHost {
 
   // Turning on and off
 
-  install = (zip: Uint8Array) => this.#turn(async () => {
-    const { manifest, folder } = await unpack(zip, this.#root)
+  /** from says which package it must be, when it comes from a marketplace. */
+  install = (zip: Uint8Array, from?: Origin) => this.#turn(async () => {
+    const { manifest, folder } = await unpack(zip, this.#root, from)
     const { sql } = this.forum
     const [old] = await sql<Row[]>`SELECT * FROM extensions WHERE id = ${manifest.id}`
     const taken = !old?.folder && (await readdir(bundledDir).catch(() => [] as string[])).includes(manifest.id)
@@ -113,8 +118,11 @@ export class ExtensionHost {
       await rm(join(this.#root, folder), { recursive: true, force: true })
       throw new Error(`“${manifest.id}” comes with Phurmur and can’t be replaced`)
     }
-    await sql`INSERT INTO extensions (id, version, folder) VALUES (${manifest.id}, ${manifest.version}, ${folder})
-      ON CONFLICT (id) DO UPDATE SET version = excluded.version, folder = excluded.folder, error = NULL`
+    await sql`INSERT INTO extensions (id, version, folder, source) VALUES (${manifest.id}, ${manifest.version}, ${folder}, ${from?.source ?? null})
+      ON CONFLICT (id) DO UPDATE SET version = excluded.version, folder = excluded.folder, error = NULL,
+        source = excluded.source, latest = NULL, withdrawn = NULL,
+        -- The marketplace may have another author's extension under this id, so the admin looks at it first.
+        enabled = extensions.enabled AND (excluded.source IS NULL OR excluded.source IS NOT DISTINCT FROM extensions.source)`
     await this.#reload()
     if (old?.folder) await rm(join(this.#root, old.folder), { recursive: true, force: true })
     return manifest
@@ -294,6 +302,16 @@ export class ExtensionHost {
         reply: async ({ memberId, ...input }) => {
           need('content.write')
           return forum.createReply({ ...input, authorId: memberId })
+        },
+        // An empty postId: it isn't a new post that counts towards the limits, and it isn't one that exists.
+        check: ({ sectionId, memberId, text }) => checkPost(forum, { sectionId, memberId, title: null, body: text, postId: '' }),
+        moderated: async ({ post, memberId, what }) => {
+          const topic = await q.findTopic(forum.sql, post.topicId)
+          if (!topic) return
+          await logModeration(forum.sql, {
+            actorId: memberId, action: 'extension', subject: topic.title, detail: `${x.manifest.name}: ${what}`.slice(0, 500),
+            sectionId: topic.sectionId, topicId: topic.id, postId: post.id, userId: post.authorId,
+          })
         },
       },
       sections: { list: async () => q.listSections(forum.sql) },

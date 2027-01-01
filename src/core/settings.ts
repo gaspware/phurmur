@@ -29,6 +29,8 @@ export type Settings = {
   newcomerPerHour: number
   /** Posts with one of these wait for a moderator. */
   heldWords: string[]
+  /** The address extensions and themes are installed from. Empty turns it off. */
+  marketplace: string
   /** Turns off passwords here, so the outside service is the only way in. */
   oidcOnly: boolean
 }
@@ -38,6 +40,7 @@ const defaults: Settings = {
   signUp: false, approveFirst: 1, newcomerLinks: 1, newcomerPerHour: 5, heldWords: [],
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
   oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false,
+  marketplace: 'https://marketplace.gaspware.dev',
 }
 const secret: (keyof Settings)[] = ['smtpPassword', 'oidcClientSecret']
 

@@ -8,6 +8,7 @@ import { ExtensionHost } from '../extensions/host.ts'
 import * as q from '../forum/queries.ts'
 import { cleanUp, createUser, findMember } from '../members/queries.ts'
 import { Notices } from '../members/notices.ts'
+import { Marketplace } from '../marketplace/marketplace.ts'
 import { openVault, type Vault } from './crypto.ts'
 import { t } from './i18n.ts'
 import { Images } from './images.ts'
@@ -29,6 +30,7 @@ export class Forum {
   readonly notices: Notices
   readonly themes: Themes
   readonly blocks: BlockTypes
+  readonly marketplace: Marketplace
 
   private constructor(readonly config: Config, readonly sql: Sql, readonly vault: Vault) {
     this.settings = new SettingsStore(vault)
@@ -39,6 +41,7 @@ export class Forum {
     this.notices = new Notices(this)
     this.themes = new Themes(this)
     this.blocks = new BlockTypes(this)
+    this.marketplace = new Marketplace(this)
     const own: Record<string, JobHandler> = {
       mail: (mail: Mail) => sendMail(this.settings.all, mail),
       notices: (data) => this.notices.mail(data),
@@ -47,7 +50,7 @@ export class Forum {
     this.jobs.schedules = () => [{ name: 'clean-up', minutes: 60, run: async () => {
       await cleanUp(sql)
       await this.uploads.cleanUp()
-    } }, ...this.ext.schedules()]
+    } }, { name: 'marketplace', minutes: 24 * 60, run: () => this.marketplace.check() }, ...this.ext.schedules()]
   }
 
   /** Updates the database and loads everything. Call jobs.start() when the forum should also do background work. */

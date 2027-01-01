@@ -6,6 +6,7 @@ import { csrf } from 'hono/csrf'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
 import { designRoutes } from '../admin/design.tsx'
+import { marketplaceRoutes } from '../admin/marketplace.tsx'
 import { adminRoutes } from '../admin/routes.tsx'
 import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
@@ -132,6 +133,7 @@ export function createApp(forum: Forum, setupCode: string) {
   extensionRoutes(app, web)
   adminRoutes(app, web)
   designRoutes(app, web)
+  marketplaceRoutes(app, web)
 
   app.notFound((c) => web.notFound(c) as Promise<Response>)
   app.onError((err, c) => {

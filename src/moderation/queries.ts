@@ -4,7 +4,7 @@ import type { Post, State, Topic } from '../forum/queries.ts'
 
 export type Action =
   | 'approve' | 'hide' | 'show' | 'delete' | 'pin' | 'unpin' | 'lock' | 'unlock' | 'move' | 'merge' | 'dismiss'
-  | 'edit' | 'withdraw' | 'warn' | 'suspend' | 'unsuspend'
+  | 'edit' | 'withdraw' | 'warn' | 'suspend' | 'unsuspend' | 'extension'
 type Entry = {
   actorId: string; action: Action; subject: string; detail?: string
   sectionId?: string | null; topicId?: string | null; postId?: string | null; userId?: string | null

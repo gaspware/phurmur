@@ -10,7 +10,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 4. **0.4 Blocks and themes** (done): look with live preview, layout editor, 21 blocks and those from extensions, own pages, images for the admin, theme packages, and the starter theme.
 5. **0.5 Moderation** (done): approval of first posts, reports, hide, move, merge, lock, pin, warnings, suspensions, log, spam limits.
 6. **0.6 Everyday use** (done): editing, quotes, mentions, images and avatars, drafts, search, unread markers, notifications, RSS.
-7. **0.7 Included extensions**: reactions and polls, then the marketplace connection with checksums.
+7. **0.7 Included extensions** (done): reactions, polls, and finding, installing and updating extensions and themes from a marketplace, with checksums.
 8. **0.8 Running it**: setup guide, upgrades from the admin page, backup and restore, download or delete my data, security review.
 9. **0.9 Beta**: the first real community opens on it.
 10. **1.0.0**: the extension API and theme format are fixed.
@@ -34,6 +34,11 @@ Later: private messages, badges, live updates, push notifications, paid extensio
 - **Deleting your own post hides it**, so moderators can still see what was said.
 - **Search uses PostgreSQL**, without word forms of one language, so it works for all. The start of a word is enough.
 - **One message per topic** until the member has been there again, and none about what they read within two minutes.
+- **Updates are never installed by themselves.** The admin is told and presses the button, because an extension is trusted code.
+- **Updates only come from where the package came from.** Another marketplace, or a file, can hold something else under the same id.
+- **The checksum comes from the marketplace too**, so it protects against a damaged or swapped file, not against a marketplace that was taken over. Signed listings can be added later.
+- **A poll belongs to the first post**, so it moves along when topics are merged.
+- **Everyone has one reaction per post**, which keeps the numbers a count of people.
 - **A theme holds no program code.** It is settings, layouts, style sheets and pictures. HTML blocks are for the admin and never part of a theme.
 - **Changes are kept apart from the theme**, so updating or switching a theme loses nothing.
 - **Layouts go around the forum's content**, never through it. The sign-in links and the content have a fixed place.

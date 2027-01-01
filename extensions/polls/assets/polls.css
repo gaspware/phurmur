@@ -1,0 +1,12 @@
+.polls-poll { max-width: 40rem; margin: .25rem 0 .75rem; padding: .9rem 1rem; border: 1px solid var(--ph-line); border-radius: var(--ph-radius); overflow-wrap: anywhere; }
+.polls-poll h3 { margin: 0 0 .6rem; font-size: 1.05rem; }
+.polls-poll fieldset { min-width: 0; margin: 0 0 .7rem; padding: 0; border: 0; display: grid; gap: .1rem; }
+.polls-poll label { display: flex; gap: .6rem; align-items: baseline; padding: .3rem 0; cursor: pointer; }
+.polls-poll details { margin-top: .7rem; }
+.polls-poll summary { cursor: pointer; color: var(--ph-link); }
+.polls-poll details > * { margin-top: .6rem; }
+.polls-poll > .meta { margin-top: .7rem; }
+.polls-poll .tools { margin-top: .5rem; }
+.polls-result { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.polls-result li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem 1rem; font-variant-numeric: tabular-nums; }
+.polls-result progress { grid-column: 1 / -1; width: 100%; height: .6rem; accent-color: var(--ph-accent); }

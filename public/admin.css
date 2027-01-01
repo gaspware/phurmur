@@ -55,3 +55,4 @@ legend { padding: 0 .3rem; font-weight: 600; }
 .stack .images button { width: 4rem; height: 4rem; margin: 0; padding: .2rem; background: var(--ph-panel); color: inherit; border: 1px solid var(--ph-line); }
 .images img { width: 100%; height: 100%; object-fit: contain; }
 .images label { flex-basis: 100%; }
+.list li > .aside { flex: 0 1 auto; display: grid; gap: .4rem; align-content: start; justify-items: end; }

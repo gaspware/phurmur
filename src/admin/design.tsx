@@ -9,6 +9,7 @@ import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Check, Field } from '../web/parts.tsx'
 import { version } from '../web/version.ts'
 import { editorTexts } from './texts.ts'
+import { FromMarket, MarketLink } from './marketplace.tsx'
 import { createShell, errorText } from './shell.tsx'
 
 const MAX_CSS = 100_000
@@ -359,11 +360,12 @@ export function designRoutes(app: App, web: Web) {
       <>
         <p>{t('A theme sets the look and the layout. Changes you make stay with the theme you made them in, also when it is updated.')}</p>
         <ul class="list">
-          {list.map(({ theme, bundled, active }) => (
+          {list.map(({ theme, bundled, active, ...x }) => (
             <li>
               <div>
                 <h2>{theme.name} {active && <span class="tag">{t('In use')}</span>}</h2>
                 <p>{theme.description}</p>
+                <FromMarket kind="theme" id={theme.id} x={x} />
                 {!active && (
                   <div class="row">
                     <form method="post" action={`/admin/themes/${theme.id}/use`}><button class="button">{t('Use this theme')}</button></form>
@@ -375,6 +377,7 @@ export function designRoutes(app: App, web: Web) {
             </li>
           ))}
         </ul>
+        <MarketLink kind="theme" forum={forum} />
         <h2>{t('Install or update from a file')}</h2>
         <p>{t('A theme holds no program code, and the admin pages never use it, so you can always change back.')}</p>
         <FileForm action="/admin/themes/install" label={t('Zip file')} accept=".zip" button={t('Install')} />
