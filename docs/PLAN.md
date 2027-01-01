@@ -8,7 +8,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 2. **0.2 Members** (done): email sign-up and password reset, an outside account service through OpenID Connect, groups, permissions for the whole forum and per section.
 3. **0.3 Extensions** (done): the API, installing, updating and removing without a restart, approval of what an extension may do, safe mode, and "marked answers" as the example.
 4. **0.4 Blocks and themes** (done): look with live preview, layout editor, 21 blocks and those from extensions, own pages, images for the admin, theme packages, and the starter theme.
-5. **0.5 Moderation**: approval of first posts, reports, hide, move, merge, lock, pin, warnings, suspensions, log, spam limits.
+5. **0.5 Moderation** (done): approval of first posts, reports, hide, move, merge, lock, pin, warnings, suspensions, log, spam limits.
 6. **0.6 Everyday use**: editing, quotes, mentions, images and avatars, drafts, search, unread markers, notifications, RSS.
 7. **0.7 Included extensions**: reactions and polls, then the marketplace connection with checksums.
 8. **0.8 Running it**: setup guide, upgrades from the admin page, backup and restore, download or delete my data, security review.
@@ -32,6 +32,9 @@ Later: private messages, badges, live updates, push notifications, paid extensio
 - **Changes are kept apart from the theme**, so updating or switching a theme loses nothing.
 - **Layouts go around the forum's content**, never through it. The sign-in links and the content have a fixed place.
 - **The admin pages don't use the theme**, so a broken design can always be undone.
+- **Hidden is not deleted.** Moderators hide. Only admins delete for good, and the log keeps what happened.
+- **Hidden and waiting posts keep their number**, so links to other posts never change because of them.
+- **Extensions see only what is shown**, and hear about a waiting post when it is approved.
 - **Images are named after their contents**, so a theme can carry them to another forum without clashes.
 - **One running copy.** Rate limits, settings and permissions are kept in memory.
 - **Database updates only go forward.** Going back to an older version means restoring a backup.

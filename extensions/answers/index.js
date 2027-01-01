@@ -13,7 +13,7 @@ export default async function (phurmur) {
     isOn(topic) && !!member && (topic.authorId === member.id || can('mark-any', topic.sectionId))
 
   const answerOf = async (topicId) => {
-    const [row] = await sql`SELECT a.post_id AS "postId", p.number FROM answers a JOIN posts p ON p.id = a.post_id WHERE a.topic_id = ${topicId}`
+    const [row] = await sql`SELECT a.post_id AS "postId", p.number FROM answers a JOIN posts p ON p.id = a.post_id AND p.state = 'shown' WHERE a.topic_id = ${topicId}`
     return row
   }
 
@@ -54,7 +54,7 @@ export default async function (phurmur) {
       // Only sections this person may see. A block must check that itself.
       const sections = (await phurmur.sections.list()).filter((s) => can('section.view', s.id) && isOn({ sectionId: s.id })).map((s) => s.id)
       const topics = await sql`SELECT t.id, t.title, t.reply_count AS "replyCount" FROM public.topics t
-        WHERE t.section_id = ANY (${sections}::bigint[]) AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.topic_id = t.id)
+        WHERE t.state = 'shown' AND t.section_id = ANY (${sections}::bigint[]) AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.topic_id = t.id)
         ORDER BY t.id DESC LIMIT ${limit}`
       return topics.length > 0 && html`<section class="panel">
         ${title && html`<h2>${title}</h2>`}

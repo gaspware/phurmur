@@ -9,9 +9,6 @@
 }
 main.wrap { width: min(100% - 2rem, 88rem); }
 .bar > .wrap, footer.wrap { width: min(100% - 2rem, 88rem); }
-.tabs { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-bottom: 1rem; }
-.tabs [aria-current] { color: inherit; font-weight: 700; text-decoration: none; }
-
 .gallery { list-style: none; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
 .gallery li { display: grid; gap: .25rem; align-content: start; font-size: .9rem; overflow-wrap: anywhere; }
 .gallery img { width: 100%; height: 7rem; object-fit: contain; background: var(--ph-panel); border: 1px solid var(--ph-line); border-radius: .35rem; }

@@ -8,7 +8,12 @@ export const validUsername = (name: string) => /^[\p{L}\p{N}_-]{2,30}$/u.test(na
 export const validEmail = (email: string) => email.length <= 254 && /^[^\s@<>"]+@[^\s@<>"]+$/.test(email)
 export const validPassword = (password: string) => password.length >= 12 && password.length <= 200
 
-export type SessionUser = Member & { email: string; hasPassword: boolean; showOnline: boolean; groups: string[]; seenAt: Date }
+export type SessionUser = Member & { email: string; hasPassword: boolean; showOnline: boolean; groups: string[]; seenAt: Date
+  /** Null when not suspended. */
+  suspended: { until: Date; reason: string } | null
+  /** Warnings the member hasn't said they have read. */
+  warnings: number
+}
 export type Account = Member & { email: string; confirmed: boolean; passwordHash: string | null }
 
 export async function findMember(db: Db, by: { id: string } | { username: string }): Promise<Member | null> {
@@ -66,16 +71,20 @@ export async function createSession(db: Db, userId: string): Promise<string> {
 }
 
 export async function findSession(db: Db, token: string): Promise<SessionUser | null> {
-  const [user] = await db<SessionUser[]>`
+  const [row] = await db<(Omit<SessionUser, 'suspended'> & { until: Date | null; reason: string | null })[]>`
     SELECT u.id, u.username, u.email, u.created_at AS "createdAt", u.password_hash IS NOT NULL AS "hasPassword",
       u.show_online AS "showOnline", s.last_seen_at AS "seenAt",
+      CASE WHEN u.suspended_until > now() THEN u.suspended_until END AS until, u.suspended_reason AS reason,
+      (SELECT count(*)::int FROM warnings WHERE user_id = u.id AND seen_at IS NULL) AS warnings,
       ARRAY(SELECT group_id FROM user_groups WHERE user_id = u.id) AS groups
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now()`
-  if (user && user.seenAt.getTime() < Date.now() - 5 * 60_000) {
+  if (!row) return null
+  const { until, reason, ...user } = row
+  if (user.seenAt.getTime() < Date.now() - 5 * 60_000) {
     await db`UPDATE sessions SET last_seen_at = now() WHERE token_hash = ${hashToken(token)}`
   }
-  return user ?? null
+  return { ...user, suspended: until && { until, reason: reason ?? '' } }
 }
 
 export const endSession = (db: Db, token: string) => db`DELETE FROM sessions WHERE token_hash = ${hashToken(token)}`

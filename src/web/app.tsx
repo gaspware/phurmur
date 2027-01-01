@@ -14,6 +14,7 @@ import { forumRoutes } from '../forum/routes.tsx'
 import { findSession, hasUsers } from '../members/queries.ts'
 import { memberRoutes } from '../members/routes.tsx'
 import { setupRoutes } from '../members/setup.tsx'
+import { moderationRoutes } from '../moderation/routes.tsx'
 import { createWeb, type C, type Env } from './context.tsx'
 import { readFile } from './version.ts'
 
@@ -78,6 +79,8 @@ export function createApp(forum: Forum, setupCode: string) {
   const takesFiles = ['/admin/extensions/install', '/admin/themes/install', '/admin/images']
   app.use((c, next) => (takesFiles.includes(c.req.path) ? large : small)(c, next))
 
+  /** What people can still send while they are suspended. */
+  const mayAlways = /^\/(sign-in|sign-out|forgot|reset|confirm|account|auth)(\/|$)/
   // Set once and never unset, so the check stops costing a query.
   let ready = false
   app.use(async (c, next) => {
@@ -86,11 +89,19 @@ export function createApp(forum: Forum, setupCode: string) {
     const user = token ? await findSession(forum.sql, token) : null
     const { permissions } = forum
     const groups = permissions.groupsOf(user?.groups ?? null)
+    const isAdmin = groups.some((g) => g.system === 'admins')
+    // Admins can't be suspended, also when they became admin afterwards.
+    if (user && isAdmin) user.suspended = null
     c.set('who', {
       user,
-      isAdmin: groups.some((g) => g.system === 'admins'),
-      can: (permission, section) => permissions.can(groups, permission, section),
+      isAdmin,
+      // Someone who is suspended keeps what they may read.
+      can: (permission, section) => (!user?.suspended || permission === 'section.view') && permissions.can(groups, permission, section),
     })
+    // Here, so it also covers the forms of extensions.
+    if (user?.suspended && c.req.method === 'POST' && !mayAlways.test(c.req.path)) {
+      return web.message(c, 403, t('You are suspended'), t('You can read but not write for now.'))
+    }
     // The layout editor shows pages with unsaved changes, also as a visitor sees them.
     const preview = c.req.query('preview')
     if (preview && user && c.var.who.isAdmin) {
@@ -108,6 +119,7 @@ export function createApp(forum: Forum, setupCode: string) {
 
   setupRoutes(app, web, setupCode)
   memberRoutes(app, web)
+  moderationRoutes(app, web)
   forumRoutes(app, web)
   extensionRoutes(app, web)
   adminRoutes(app, web)

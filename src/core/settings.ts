@@ -22,13 +22,20 @@ export type Settings = {
   oidcClientId: string
   oidcClientSecret: string
   oidcLabel: string
+  /** How many posts of a new member a moderator must approve. 0 turns it off. */
+  approveFirst: number
+  /** A newcomer's post with more links than this waits for a moderator. */
+  newcomerLinks: number
+  newcomerPerHour: number
+  /** Posts with one of these wait for a moderator. */
+  heldWords: string[]
   /** Turns off passwords here, so the outside service is the only way in. */
   oidcOnly: boolean
 }
 
 const defaults: Settings = {
   name: 'Phurmur', logo: '', theme: 'starter', headerLinks: [], footerLinks: [],
-  signUp: false,
+  signUp: false, approveFirst: 1, newcomerLinks: 1, newcomerPerHour: 5, heldWords: [],
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
   oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false,
 }

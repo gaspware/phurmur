@@ -94,6 +94,15 @@ th, td { padding: .5rem .7rem; text-align: left; border-bottom: 1px solid var(--
 td select { width: auto; min-width: 8rem; }
 .log { font-size: .9rem; overflow-wrap: anywhere; }
 
+.tabs { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-bottom: 1rem; }
+.tabs [aria-current] { color: inherit; font-weight: 700; text-decoration: none; }
+.moderate { margin-bottom: 1rem; padding: .6rem 1rem; background: var(--ph-panel); border: 1px solid var(--ph-line); border-radius: var(--ph-radius); }
+.moderate summary { cursor: pointer; }
+.moderate .row { margin-top: .7rem; }
+.moderate select { width: auto; max-width: 100%; }
+.moderate input { padding: .55rem .7rem; font: inherit; color: inherit; background: var(--ph-panel); border: 1px solid var(--ph-quiet); border-radius: calc(var(--ph-radius) * .7); min-width: 0; max-width: 100%; }
+.why { margin: .6rem 1.1rem 0; padding-left: .8rem; border-left: 3px solid var(--ph-accent); list-style: none; }
+
 /* Areas and blocks */
 
 .area { display: grid; gap: calc(1.25rem * var(--ph-space)); align-content: start; }

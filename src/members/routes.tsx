@@ -4,6 +4,7 @@ import { t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { findTopics, listSections, topicPath } from '../forum/queries.ts'
 import type { App, C, Web } from '../web/context.tsx'
+import { listWarnings } from '../moderation/queries.ts'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import * as outside from './outside.ts'
 import {
@@ -94,6 +95,8 @@ export function memberRoutes(app: App, web: Web) {
         <Field name="username" label={t('Username')} value={v.username} required maxlength={30} autocomplete="username" help={t('Everyone can see it.')} />
         <Field name="email" label={t('Email')} value={v.email} type="email" required maxlength={254} autocomplete="email" help={t('Only the admins can see it.')} />
         <NewPassword />
+        {/* Programs that fill in everything give themselves away here. */}
+        <div class="unseen" aria-hidden="true"><label>{t('Leave this empty')} <input name="website" tabindex={-1} autocomplete="off" /></label></div>
       </>
     ), t('Create account'))
 
@@ -107,6 +110,7 @@ export function memberRoutes(app: App, web: Web) {
     const problem = credentialProblem(v)
     if (problem) return signUpPage(c, v, problem)
     if (!web.limits.mail.take(web.address(c))) return web.tooMany(c)
+    if (f.get('website')) return checkMail(c)
     const existing = await findAccount(sql, { email: v.email })
     if (existing?.confirmed) {
       // The page says the same as for a new address, so it doesn't reveal who is a member.
@@ -283,6 +287,7 @@ export function memberRoutes(app: App, web: Web) {
 
   const accountPage = async (c: C, problem?: string, notice?: string) => {
     const user = c.var.who.user!
+    const warnings = await listWarnings(sql, user.id)
     const connected = (await sql`SELECT 1 FROM outside_accounts WHERE user_id = ${user.id} AND issuer LIKE ${`${settings().oidcIssuer.replace(/\/$/, '')}%`}`).length > 0
     return web.page(c, t('Account'), (
       <>
@@ -290,6 +295,13 @@ export function memberRoutes(app: App, web: Web) {
         <Problem text={problem} />
         <Notice text={notice} />
         <p>{t('Signed in as {username}, with {email}.', { username: user.username, email: user.email })}</p>
+        {warnings.length > 0 && (
+          <>
+            <h2>{t('Warnings')}</h2>
+            <ul>{warnings.map((w) => <li><Time at={w.createdAt} />: {w.reason}</li>)}</ul>
+            {user.warnings > 0 && <form method="post" action="/account/warnings"><button class="button">{t('I have read this')}</button></form>}
+          </>
+        )}
         <form method="post" action="/account/online" class="stack">
           <Check name="showOnline" label={t('Show me in the list of who is online')} checked={user.showOnline} />
           <button>{t('Save')}</button>
@@ -355,6 +367,7 @@ export function memberRoutes(app: App, web: Web) {
           {t('Joined')} <Time at={member.createdAt} day />{groups.map((g) => <> <span class="tag">{g.name}</span></>)}
         </p>
         {extra}
+        {c.var.who.can('members.warn') && c.var.who.user!.id !== member.id && <p><a href={`/u/${encodeURIComponent(member.username)}/moderate`}>{t('Warn or suspend')}</a></p>}
         <h2>{t('Latest topics')}</h2>
         {topics.length ? <ul>{topics.map((x) => <li><a href={topicPath(x)}>{x.title}</a></li>)}</ul> : <p>{t('None yet.')}</p>}
       </>

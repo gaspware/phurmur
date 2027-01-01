@@ -72,17 +72,23 @@ export class Forum {
 
   mail = (mail: Mail) => this.jobs.add(this.sql, 'mail', mail)
 
+  /** Extensions hear about a post when everyone can see it, which may be after a moderator approved it. */
+  async announce(topic: q.Topic, post: q.Post) {
+    if (topic.state !== 'shown' || post.state !== 'shown') return
+    this.ext.emit(post.number === 1 ? 'topic.created' : 'reply.created', { topic, post })
+  }
+
   async createTopic(input: Parameters<typeof q.createTopic>[1]) {
     const topic = await q.createTopic(this.sql, input)
-    const [post] = await q.listPosts(this.sql, topic.id, 1)
-    this.ext.emit('topic.created', { topic, post: post! })
+    const post = await q.findFirstPost(this.sql, topic.id)
+    await this.announce(topic, post!)
     return topic
   }
 
   async createReply(input: Parameters<typeof q.createReply>[1]) {
     const post = await q.createReply(this.sql, input)
     const topic = post && (await q.findTopic(this.sql, post.topicId))
-    if (topic) this.ext.emit('reply.created', { topic, post })
+    if (topic) await this.announce(topic, post)
     return post
   }
 

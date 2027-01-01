@@ -92,13 +92,15 @@ phurmur.block({
 ## Reacting
 
 - `phurmur.on(event, run)` runs after something happened, without making the visitor wait.
-- `phurmur.checkPost(({ memberId, sectionId, title, body }) => message)` runs before a topic or reply is saved. Return a message to refuse it. `title` is null for a reply.
+- `phurmur.checkPost(({ memberId, sectionId, title, body }) => message)` runs before a topic or reply is saved. Return a message to refuse it, or `{ hold: reason }` to let a moderator decide. Only moderators see that reason. `title` is null for a reply. What moderators write can be refused but never waits.
 
 | Event | Data |
 | --- | --- |
 | `topic.created` | `topic`, `post` |
 | `reply.created` | `topic`, `post` |
 | `member.joined` | `member` |
+
+A topic or reply that waits for a moderator isn't there yet for extensions. Its event comes when it is approved.
 
 ## Pages and forms
 
@@ -111,11 +113,13 @@ phurmur.block({
 
 Forms sent from other sites are refused for you. **Check permissions in the handler**, not only where you show the button, and check `can('section.view', topic.sectionId)` before you show or change anything in a topic.
 
-`phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create` and `reply.create`.
+`phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
 
 ## Reading and writing the forum
 
-Reads don't check permissions, so ask `can` before showing the result.
+Reads don't check permissions, so ask `can` before showing the result. They leave out what is hidden or waiting for a moderator. If you read `public.topics` or `public.posts` with `phurmur.sql`, add `state = 'shown'` yourself, for the topic as well as the post.
+
+A topic has `pinned` and `locked`. A moderator can move a topic to another section or merge it into another one. A post keeps its `id` then, but gets a new `topicId` and `number`.
 
 - `phurmur.topics`: `get(id)`, `newest({ sectionId, memberId, limit })`, `url(topic, postNumber)`, `create({ sectionId, memberId, title, body })`
 - `phurmur.posts`: `get(id)`, `reply({ topicId, memberId, body })`

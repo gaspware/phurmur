@@ -2,7 +2,7 @@
 
 A self-hosted community platform: forum, members, groups and permissions, with extensions, themes and a layout editor. It needs a server with Docker and brings its own PostgreSQL database. Pages work without JavaScript.
 
-**Early development.** Moderation and backups are still missing, so don't open it to the public yet. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
+**Early development.** Editing posts, search, notifications and a backup tool are still missing, so don't open it to the public yet. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
 
 ## Install
 
@@ -37,6 +37,15 @@ Install them as zip files under Admin → Extensions. To write one, read [docs/E
 - **Admin → Themes**: install a theme, or save your design as one. [docs/THEMES.md](docs/THEMES.md) has the format.
 
 Only the layout editor and the previews need JavaScript.
+
+## Moderation
+
+- The first post of each new member waits for a moderator. Change this, and the other spam limits, under **Admin → Moderation**.
+- **Moderation** at the top of the page shows moderators what is waiting, what was reported, and the log.
+- Topics: pin, lock, move, merge and hide. Posts: hide, and show again. Only admins can delete for good.
+- Members: warn, or suspend for a time or until someone ends it. They can still read, and they see the reason.
+
+Members of the Moderators group moderate every section. To let someone moderate one section, give their group "Moderate topics and replies" under that section's permissions.
 
 ## Develop
 

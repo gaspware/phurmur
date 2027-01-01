@@ -42,10 +42,10 @@ test('marked answers: author and moderators only, and removed without a trace', 
   const page = (await f.visitor().get(topic)).text
   assert.match(page, /Go to the answer/)
   assert.equal(page.match(/This is the answer/g)?.length, 1)
-  assert.match(page, /x-assets\/answers\/1\.1\.0\/answers\.css/)
-  assert.equal((await bo.get('/x-assets/answers/1.1.0/answers.css')).status, 200)
+  assert.match(page, /x-assets\/answers\/1\.1\.1\/answers\.css/)
+  assert.equal((await bo.get('/x-assets/answers/1.1.1/answers.css')).status, 200)
   for (const path of ['../index.js', '..%2findex.js', '%2e%2e/index.js']) {
-    assert.notEqual((await bo.get(`/x-assets/answers/1.1.0/${path}`)).status, 200, path)
+    assert.notEqual((await bo.get(`/x-assets/answers/1.1.1/${path}`)).status, 200, path)
   }
   assert.match((await f.admin.get('/admin/groups')).text, /Mark answers in other people/)
 
@@ -65,7 +65,7 @@ test('install, use, update and turn off without a restart', async () => {
       p.slot('post.footer', { render: (post) => word + '<i>' })
       p.route('GET', 'hello/:name', ({ params, query, member }) => ({ title: 'Hi', body: p.html\`<p>\${params.name} \${query.q} \${member?.username}</p>\` }))
       p.route('POST', 'echo', ({ form }) => ({ json: form }))
-      p.checkPost(({ body }) => body.includes('casino') ? 'No casinos here.' : undefined)
+      p.checkPost(({ body }) => body.includes('casino') ? 'No casinos here.' : body.includes('poker') ? { hold: 'Cards' } : undefined)
       p.on('topic.created', ({ topic }) => p.log('saw ' + topic.title))
     }`
   const zip = (word: string, more = {}) => pack(code(word), { capabilities: ['pages'], ...more }, { 'word.js': `export const word = '${word}'` }, 'demo-main/')
@@ -82,9 +82,14 @@ test('install, use, update and turn off without a restart', async () => {
   const refused = await bo.post('/s/general/new', { title: 'Win', body: 'best casino' })
   assert.match(refused.text, /No casinos here/)
   assert.match(refused.text, /best casino/)
+  const held = (await bo.post('/s/general/new', { title: 'Cards', body: 'poker' })).location!
+  assert.equal((await f.visitor().get(held)).status, 404)
+  assert.match((await f.admin.get('/moderation')).text, /<p class="why">Cards/)
   await newTopic('Seen')
   await soon()
-  assert.match((await f.admin.get('/admin/extensions/demo')).text, /saw Seen/)
+  const log = (await f.admin.get('/admin/extensions/demo')).text
+  assert.match(log, /saw Seen/)
+  assert.doesNotMatch(log, /saw Cards/)
 
   await install(zip('second', { version: '1.1.0' }))
   assert.match((await bo.get(topic)).text, /second/)

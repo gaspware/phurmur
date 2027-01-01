@@ -3,6 +3,7 @@ import { mailReady, sendMail } from '../core/mail.ts'
 import type { Group, PermissionDef } from '../core/permissions.ts'
 import { capabilities } from '../extensions/manifest.ts'
 import { listSections, findSection, slugify } from '../forum/queries.ts'
+import { NEWCOMER_POSTS } from '../moderation/check.ts'
 import { callbackUrl, outsideReady } from '../members/outside.ts'
 import { validEmail } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
@@ -285,6 +286,35 @@ export function adminRoutes(app: App, web: Web) {
       return true
     })
     return ok ? saved(c, `/admin/members/${id}`) : memberPage(c, id, t('The forum needs at least one admin.'))
+  })
+
+  // Moderation
+
+  const moderationPage = (c: C, v?: Record<string, string>, problem?: string) => {
+    const s = forum.settings.all
+    const number = (name: 'approveFirst' | 'newcomerLinks' | 'newcomerPerHour', label: string, help?: string) => (
+      <Field name={name} label={label} type="number" required value={v?.[name] ?? s[name]} help={help} />
+    )
+    return show(c, t('Moderation'), (
+      <form method="post" class="stack">
+        {number('approveFirst', t('Posts to approve from each new member'), t('The first ones wait until a moderator has looked at them. 0 turns this off.'))}
+        {number('newcomerPerHour', t('Posts an hour for newcomers'), t('Someone is a newcomer until {n} of their posts are shown.', { n: NEWCOMER_POSTS }))}
+        {number('newcomerLinks', t('Links in a newcomer’s post'), t('A post with more links than this waits for a moderator.'))}
+        <Field name="heldWords" label={t('Words that make a post wait, one per line')} rows={5} value={v?.heldWords ?? s.heldWords.join('\n')} help={t('Also matches inside longer words.')} />
+        <p class="meta">{t('None of this applies to moderators. Who moderates is set under Groups, or for one section under Sections.')}</p>
+        <button>{t('Save')}</button>
+      </form>
+    ), problem)
+  }
+  app.get('/admin/moderation', (c) => moderationPage(c))
+  app.post('/admin/moderation', async (c) => {
+    const v = (await web.form(c)).values('approveFirst', 'newcomerPerHour', 'newcomerLinks', 'heldWords')
+    const [approveFirst, newcomerPerHour, newcomerLinks] = [v.approveFirst, v.newcomerPerHour, v.newcomerLinks].map((n) => (/^\d{1,4}$/.test(n) ? Number(n) : NaN)) as [number, number, number]
+    if ([approveFirst, newcomerPerHour, newcomerLinks].some(Number.isNaN)) return moderationPage(c, v, t('Use whole numbers, from 0 to 9999.'))
+    if (newcomerPerHour < 1) return moderationPage(c, v, t('Newcomers must be able to write at least one post an hour.'))
+    const heldWords = [...new Set(v.heldWords.split('\n').map((w) => w.trim()).filter(Boolean))].slice(0, 1000)
+    await forum.settings.save(sql, { approveFirst, newcomerPerHour, newcomerLinks, heldWords })
+    return saved(c, '/admin/moderation')
   })
 
   // Signing in
