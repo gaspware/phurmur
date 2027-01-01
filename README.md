@@ -2,7 +2,7 @@
 
 A self-hosted community platform: forum, members, groups and permissions, with extensions, themes and a layout editor. It needs a server with Docker and brings its own PostgreSQL database. Pages work without JavaScript.
 
-**Early development.** A backup tool, a setup guide and a security review are still missing, so don't open it to the public yet. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
+**Before 1.0.0** the extension API and the theme format can still change. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
 
 ## Install
 
@@ -12,18 +12,46 @@ docker compose up -d
 docker compose logs phurmur
 ```
 
-The log shows an address and a setup code. Open the address, enter the code and create the admin account. Everything else is under Admin on the forum.
+The log shows an address and a setup code. Open the address, enter the code and create the admin account. A short guide then asks about the look, the front page, the first sections, email and who can join. Everything can be changed later under Admin.
+
+The forum runs on `127.0.0.1:3000`. Put a reverse proxy with HTTPS in front, such as the one in Coolify, and set `TRUST_PROXY=true`.
 
 | Setting | Meaning |
 | --- | --- |
 | `BASE_URL` | The address people use, such as `https://forum.example.com`. Forms are refused when it is wrong. |
 | `TRUST_PROXY` | `true` when a reverse proxy is in front, and only then. |
 | `SAFE_MODE` | `true` starts without extensions, and always allows signing in with a password. |
+| `SKIP_BACKUP` | `true` upgrades without making a backup first. |
+| `BACKUP_DIR` | Where backups go. Without it, the folder `backups` in `DATA_DIR`. |
 | `DATABASE_URL`, `PORT`, `DATA_DIR` | Set by `compose.yaml` and the image. |
 
-The database is updated when Phurmur starts. Before you upgrade, back up both the database and the `data` volume. The volume holds images, uploads, themes, extensions and the key for stored passwords, so one is incomplete without the other.
-
 Run one copy at a time. Some limits and settings are kept in memory.
+
+## Upgrade
+
+**Admin → Updates and backups** shows when a new version is out and what is new. Install it on the server, or press Redeploy in Coolify:
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Phurmur updates its database when it starts, and makes a backup of the database before that. If the backup fails, nothing is changed and the log says why. To go back, install the old version again and restore that backup.
+
+## Back up and restore
+
+Phurmur makes a backup every day and keeps the newest three. Make one yourself, download it, or restore it under **Admin → Updates and backups**.
+
+- A backup holds the whole forum: database, images, themes, extensions, and the key for stored passwords. One made before an upgrade holds only the database.
+- **Copy backups to another computer.** They are in the same volume as the forum, so they are lost together with the server.
+- **Keep them private.** They hold everyone's email address, and what opens the stored passwords.
+- Restoring replaces everything, and first makes a backup of how the forum is now. Everyone signs in again afterwards.
+- To move to a new server, install Phurmur there and choose **restore a backup** on the setup page. The new one must be the same version or newer. Set the new `BASE_URL` in `.env`.
+- A proxy may refuse large files. Copy the file to the `backups` folder instead, and type its name on the setup page:
+
+```sh
+docker compose cp backup.tar.gz phurmur:/data/backups/
+```
 
 ## Extensions
 
@@ -54,6 +82,8 @@ Only the layout editor and the previews need JavaScript. Where it is on, it also
 - Feeds are at `/feed.xml` and `/s/<section>/feed.xml`, with what visitors can see.
 
 Who may add images is set under **Admin → Groups**.
+
+Under **Account → Your data** members download everything the forum has about them, or delete their account. Their posts stay without a name unless they choose to delete those too. Admins can do the same for a member under **Admin → Members**. Backups keep deleted data until they are replaced or removed.
 
 ## Moderation
 

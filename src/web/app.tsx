@@ -6,6 +6,8 @@ import { csrf } from 'hono/csrf'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
 import { designRoutes } from '../admin/design.tsx'
+import { guideRoutes } from '../admin/guide.tsx'
+import { systemRoutes } from '../admin/system.tsx'
 import { marketplaceRoutes } from '../admin/marketplace.tsx'
 import { adminRoutes } from '../admin/routes.tsx'
 import type { Forum } from '../core/forum.ts'
@@ -84,7 +86,9 @@ export function createApp(forum: Forum, setupCode: string) {
   const takesFiles = ['/admin/extensions/install', '/admin/themes/install', '/admin/images']
   // More than an image may be, so the page can say that it is too large.
   const takesImage = /^\/(uploads|account\/avatar|s\/[^/]+\/new|t\/\d+\/reply|posts\/\d+\/edit)$/
-  app.use((c, next) => (takesFiles.includes(c.req.path) || takesImage.test(c.req.path) ? large : small)(c, next))
+  // Written to disk as they arrive, after a check of who sends them.
+  const takesBackup = ['/admin/system/upload', '/setup/restore']
+  app.use((c, next) => (takesBackup.includes(c.req.path) ? next() : (takesFiles.includes(c.req.path) || takesImage.test(c.req.path) ? large : small)(c, next)))
 
   /** What people can still send while they are suspended. */
   const mayAlways = /^\/(sign-in|sign-out|forgot|reset|confirm|account|auth)(\/|$)/
@@ -120,7 +124,7 @@ export function createApp(forum: Forum, setupCode: string) {
       }
     }
     ready ||= await hasUsers(forum.sql)
-    if (!ready && c.req.path !== '/setup') return c.redirect('/setup')
+    if (!ready && !['/setup', '/setup/restore', '/setup/restore-file'].includes(c.req.path)) return c.redirect('/setup')
     await next()
   })
 
@@ -134,6 +138,8 @@ export function createApp(forum: Forum, setupCode: string) {
   adminRoutes(app, web)
   designRoutes(app, web)
   marketplaceRoutes(app, web)
+  systemRoutes(app, web)
+  guideRoutes(app, web)
 
   app.notFound((c) => web.notFound(c) as Promise<Response>)
   app.onError((err, c) => {

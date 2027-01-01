@@ -4,7 +4,7 @@ import type { Post, State, Topic } from '../forum/queries.ts'
 
 export type Action =
   | 'approve' | 'hide' | 'show' | 'delete' | 'pin' | 'unpin' | 'lock' | 'unlock' | 'move' | 'merge' | 'dismiss'
-  | 'edit' | 'withdraw' | 'warn' | 'suspend' | 'unsuspend' | 'extension'
+  | 'edit' | 'withdraw' | 'warn' | 'suspend' | 'unsuspend' | 'remove' | 'extension'
 type Entry = {
   actorId: string; action: Action; subject: string; detail?: string
   sectionId?: string | null; topicId?: string | null; postId?: string | null; userId?: string | null
@@ -14,7 +14,7 @@ export const log = (db: Db, e: Entry) => db`
   VALUES (${e.actorId}, ${e.action}, ${e.subject}, ${e.detail ?? ''}, ${e.sectionId ?? null}, ${e.topicId ?? null}, ${e.postId ?? null}, ${e.userId ?? null})`
 
 /** Counts again what is shown, after posts were hidden, shown, moved or deleted. */
-const recount = (db: Db, topicIds: string[]) => db`
+export const recount = (db: Db, topicIds: string[]) => db`
   UPDATE topics t SET
     reply_count = (SELECT count(*) FROM posts WHERE topic_id = t.id AND number > 1 AND state = 'shown'),
     last_post_at = coalesce((SELECT max(created_at) FROM posts WHERE topic_id = t.id AND state = 'shown'), t.created_at),
@@ -139,7 +139,7 @@ export type LogEntry = {
 export const listLog = (db: Db, sections: string[], members: boolean, before: string | null) => db<LogEntry[]>`
   SELECT l.id, l.at, a.username AS actor, l.action, l.subject, l.detail, l.topic_id AS "topicId", m.username
   FROM moderation_log l LEFT JOIN users a ON a.id = l.actor_id LEFT JOIN users m ON m.id = l.user_id
-  WHERE (l.section_id = ANY (${sections}::bigint[]) ${members ? db`OR l.action IN ('warn', 'suspend', 'unsuspend')` : db``})
+  WHERE (l.section_id = ANY (${sections}::bigint[]) ${members ? db`OR l.action IN ('warn', 'suspend', 'unsuspend', 'remove')` : db``})
     ${before ? db`AND l.id < ${before}` : db``}
   ORDER BY l.id DESC LIMIT 50`
 

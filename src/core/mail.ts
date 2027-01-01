@@ -9,7 +9,7 @@ export type Mail = { to: string; subject: string; text: string
 export const mailReady = (s: Settings) => !!(s.smtpHost && s.mailFrom)
 
 /** Sends one message now. Use the "mail" job unless someone is waiting for the answer. */
-export async function sendMail(s: Settings, { unsubscribe, ...mail }: Mail): Promise<void> {
+export async function sendMail(s: Settings, { unsubscribe, to, ...mail }: Mail): Promise<void> {
   if (!mailReady(s)) throw new Error('Email sending is not set up')
   const transport = createTransport({
     host: s.smtpHost,
@@ -24,6 +24,8 @@ export async function sendMail(s: Settings, { unsubscribe, ...mail }: Mail): Pro
   })
   try {
     await transport.sendMail({ from: { name: s.name, address: s.mailFrom }, ...mail,
+      // As an object, so it is one address and never read as a list.
+      to: { name: '', address: to },
       ...(unsubscribe && { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
     })
   } finally {

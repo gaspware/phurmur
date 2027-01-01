@@ -23,7 +23,7 @@ export async function testConfig(): Promise<{ config: Config; close: () => Promi
   url.pathname = `/${name}`
   const dataDir = await mkdtemp(join(tmpdir(), 'phurmur-'))
   return {
-    config: { origin: ORIGIN, databaseUrl: url.href, port: 0, trustProxy: true, dataDir, safeMode: false },
+    config: { origin: ORIGIN, databaseUrl: url.href, port: 0, trustProxy: true, dataDir, backupDir: join(dataDir, 'backups'), skipBackup: false, safeMode: false },
     close: async () => {
       await admin.unsafe(`DROP DATABASE ${name}`)
       await admin.end()

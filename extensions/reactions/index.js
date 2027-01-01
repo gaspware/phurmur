@@ -40,6 +40,10 @@ export default function (phurmur) {
     },
   })
 
+  phurmur.memberData({
+    export: (member) => sql`SELECT post_id AS post, emoji, created_at FROM reactions WHERE user_id = ${member.id} ORDER BY created_at`,
+  })
+
   phurmur.slot('profile', {
     render: async (member) => {
       const [{ n }] = await sql`SELECT count(*)::int AS n FROM reactions r

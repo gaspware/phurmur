@@ -1,4 +1,5 @@
 import type { Db } from '../db/client.ts'
+import type { Release } from './updates.ts'
 import type { Vault } from './crypto.ts'
 
 export type Link = { label: string; url: string }
@@ -29,6 +30,15 @@ export type Settings = {
   newcomerPerHour: number
   /** Posts with one of these wait for a moderator. */
   heldWords: string[]
+  /** Makes a backup every day, and keeps the newest three. */
+  dailyBackup: boolean
+  /** Looks for new versions of Phurmur every day. */
+  checkVersion: boolean
+  newVersion: Release | null
+  /** The version that ran last, for the name of the backup before an upgrade. */
+  lastVersion: string
+  /** False until the admin has been through the setup guide. */
+  guideDone: boolean
   /** The address extensions and themes are installed from. Empty turns it off. */
   marketplace: string
   /** Turns off passwords here, so the outside service is the only way in. */
@@ -40,6 +50,7 @@ const defaults: Settings = {
   signUp: false, approveFirst: 1, newcomerLinks: 1, newcomerPerHour: 5, heldWords: [],
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
   oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false,
+  dailyBackup: true, checkVersion: true, newVersion: null, lastVersion: '', guideDone: true,
   marketplace: 'https://marketplace.gaspware.dev',
 }
 const secret: (keyof Settings)[] = ['smtpPassword', 'oidcClientSecret']

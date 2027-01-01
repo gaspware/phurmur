@@ -131,6 +131,7 @@ A topic has `pinned` and `locked`. A moderator can move a topic to another secti
   - `moderated({ post, memberId, what })` adds a line to the moderators' log. Use it when a moderator changes something that belongs to someone else.
 - `phurmur.sections`: `list()`
 - `phurmur.members`: `get(id)`, and `mail(id, { subject, text })`, which doesn't show you the address
+- `phurmur.memberData({ export, remove })` is for extensions that keep something about members. `export(member)` returns what goes into the file a member can download under Account, as plain data. `remove(member)` runs after an account is deleted. Tables that refer to `public.users` with `ON DELETE CASCADE` are already cleared by then, so most extensions only need `export`.
 - `phurmur.notify(memberId, { text, path })` adds a line to the member's notifications. `path` is a page on this forum, such as `phurmur.topics.url(topic)`. Only send it to members who may see that page.
 
 A member and a post have `avatar`, the address of the picture or null. A post has `editedAt`, null until it is edited.

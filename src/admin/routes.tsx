@@ -4,11 +4,13 @@ import type { Group, PermissionDef } from '../core/permissions.ts'
 import { capabilities } from '../extensions/manifest.ts'
 import { listSections, findSection, slugify } from '../forum/queries.ts'
 import { NEWCOMER_POSTS } from '../moderation/check.ts'
+import { deleteMember } from '../members/data.ts'
+import { findAccount } from '../members/queries.ts'
 import { callbackUrl, outsideReady } from '../members/outside.ts'
-import { validEmail } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import { FromMarket, MarketLink } from './marketplace.tsx'
+import { MailFields, saveMail } from './mail.tsx'
 import { createShell, errorText } from './shell.tsx'
 
 // PostgreSQL 18 answers 23001 where older versions answer 23503.
@@ -269,6 +271,13 @@ export function adminRoutes(app: App, web: Web) {
           {joinable().map((g) => <Check name={`group-${g.id}`} label={g.name} checked={m.groups.includes(g.id)} />)}
           <button>{t('Save groups')}</button>
         </form>
+        <h2>{t('Delete this account')}</h2>
+        <form method="post" action={`/admin/members/${m.id}/remove`} class="stack">
+          <p>{t('For when a member asks for it. Someone who breaks the rules can be suspended instead, from their profile. A deleted account can’t be brought back.')}</p>
+          <Check name="posts" label={t('Also delete everything they wrote')} checked={false} />
+          <Check name="sure" label={t('Delete {username}', { username: m.username })} checked={false} />
+          <button>{t('Delete account')}</button>
+        </form>
       </>
     ), problem)
   }
@@ -287,6 +296,16 @@ export function adminRoutes(app: App, web: Web) {
       return true
     })
     return ok ? saved(c, `/admin/members/${id}`) : memberPage(c, id, t('The forum needs at least one admin.'))
+  })
+
+  app.post(`/admin/members/:id${ID}/remove`, async (c) => {
+    const id = c.req.param('id')
+    const member = await findAccount(sql, { id })
+    if (!member) return web.notFound(c)
+    const f = await web.form(c)
+    if (!f.has('sure')) return memberPage(c, id, t('Tick the box to confirm.'))
+    if (!(await deleteMember(forum, member, { posts: f.has('posts'), actorId: c.var.who.user!.id === id ? undefined : c.var.who.user!.id }))) return memberPage(c, id, t('The forum needs at least one admin.'))
+    return saved(c, '/admin/members')
   })
 
   // Moderation
@@ -368,11 +387,7 @@ export function adminRoutes(app: App, web: Web) {
       <>
         <p>{t('Needed for sign-ups and forgotten passwords. Your email service gives you these.')}</p>
         <form method="post" class="stack">
-          <Field name="smtpHost" label={t('Mail server')} value={v?.smtpHost ?? s.smtpHost} placeholder="smtp.example.com" />
-          <Field name="smtpPort" label={t('Port')} type="number" value={v?.smtpPort ?? s.smtpPort} help={t('Usually 587, or 465.')} />
-          <Field name="smtpUser" label={t('Username')} value={v?.smtpUser ?? s.smtpUser} autocomplete="off" />
-          <Field name="smtpPassword" label={t('Password')} type="password" autocomplete="off" help={s.smtpPassword ? t('Saved. Leave empty to keep it.') : undefined} />
-          <Field name="mailFrom" label={t('Send from')} type="email" value={v?.mailFrom ?? s.mailFrom} placeholder="forum@example.com" />
+          <MailFields s={s} v={v} />
           <button>{t('Save')}</button>
         </form>
         {mailReady(s) && (
@@ -387,19 +402,8 @@ export function adminRoutes(app: App, web: Web) {
   app.get('/admin/mail', (c) => mailPage(c))
   app.post('/admin/mail', async (c) => {
     const f = await web.form(c)
-    const v = f.values('smtpHost', 'smtpPort', 'smtpUser', 'mailFrom')
-    const port = Number(v.smtpPort)
-    if (v.smtpHost && !/^[A-Za-z0-9.-]+$/.test(v.smtpHost)) return mailPage(c, v, t('The mail server must be a name such as smtp.example.com.'))
-    if (!Number.isInteger(port) || port < 1 || port > 65535) return mailPage(c, v, t('The port must be a number, usually 587.'))
-    if (v.smtpHost && !validEmail(v.mailFrom)) return mailPage(c, v, t('Fill in the address to send from.'))
-    // A new server must not be sent the old server's password.
-    const moved = v.smtpHost !== forum.settings.all.smtpHost
-    const password = f.keep('smtpPassword')
-    await forum.settings.save(sql, {
-      smtpHost: v.smtpHost, smtpPort: port, smtpUser: v.smtpUser, mailFrom: v.mailFrom,
-      ...(password || moved ? { smtpPassword: password } : {}),
-    })
-    return saved(c, '/admin/mail')
+    const problem = await saveMail(forum, f)
+    return problem ? mailPage(c, f.values('smtpHost', 'smtpPort', 'smtpUser', 'mailFrom'), problem) : saved(c, '/admin/mail')
   })
   app.post('/admin/mail/test', async (c) => {
     const { name } = forum.settings.all

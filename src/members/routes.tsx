@@ -1,5 +1,5 @@
 import type { Child } from 'hono/jsx'
-import { checkPassword } from '../core/crypto.ts'
+import { checkPassword, hashPassword } from '../core/crypto.ts'
 import { t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { MAX_AVATAR } from '../core/uploads.ts'
@@ -8,10 +8,11 @@ import type { App, C, Web } from '../web/context.tsx'
 import { listWarnings } from '../moderation/queries.ts'
 import { version } from '../web/version.ts'
 import { Avatar, Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
+import { deleteMember, exportMember } from './data.ts'
 import * as outside from './outside.ts'
 import {
   createToken, createUser, endSession, findAccount, findMember, findToken, setPassword, takeToken, usernameTaken,
-  validPassword, validUsername, type Account,
+  validEmail, validPassword, validUsername, type Account,
 } from './queries.ts'
 import { credentialProblem } from './setup.tsx'
 
@@ -112,10 +113,12 @@ export function memberRoutes(app: App, web: Web) {
     const problem = credentialProblem(v)
     if (problem) return signUpPage(c, v, problem)
     if (!web.limits.mail.take(web.address(c))) return web.tooMany(c)
-    if (f.get('website')) return checkMail(c)
+    // Nobody's inbox should fill up because many strangers type their address.
+    if (f.get('website') || !web.limits.mail.take(`to ${v.email.toLowerCase()}`)) return checkMail(c)
     const existing = await findAccount(sql, { email: v.email })
     if (existing?.confirmed) {
-      // The page says the same as for a new address, so it doesn't reveal who is a member.
+      // The page says the same as for a new address and takes as long, so it doesn't reveal who is a member.
+      await hashPassword(v.password)
       await forum.mail({
         to: existing.email,
         subject: t('You already have an account at {name}', { name: settings().name }),
@@ -169,7 +172,7 @@ export function memberRoutes(app: App, web: Web) {
     if (!mailReady(settings()) || !passwordsOn()) return web.notFound(c)
     if (!web.limits.mail.take(web.address(c))) return web.tooMany(c)
     const account = await findAccount(sql, { email: (await web.form(c)).get('email') })
-    if (account) await sendReset(account)
+    if (account && web.limits.mail.take(`to ${account.email.toLowerCase()}`)) await sendReset(account)
     return say(c, t('Check your email'), t('If there is an account with that address, we have sent it a link.'))
   })
   async function sendReset(account: Account) {
@@ -240,7 +243,7 @@ export function memberRoutes(app: App, web: Web) {
       await web.startSession(c, known.userId)
       return c.redirect(web.localPath(attempt.next))
     }
-    if (!who.email || !who.emailVerified) {
+    if (!validEmail(who.email) || !who.emailVerified) {
       return web.message(c, 400, t('Your email isn’t confirmed'), t('Confirm your email address at {service} first, then sign in again.', { service: outsideLabel() }))
     }
     // Never joined to an existing account by email alone: that would trust the outside
@@ -350,6 +353,8 @@ export function memberRoutes(app: App, web: Web) {
             </form>
           </>
         )}
+        <h2>{t('Your data')}</h2>
+        <p><a href="/account/data">{t('Download everything the forum has about you, or delete your account')}</a></p>
       </>
     ), problem ? 400 : 200)
   }
@@ -391,6 +396,53 @@ export function memberRoutes(app: App, web: Web) {
     await setPassword(sql, user.id, f.keep('password'))
     await web.startSession(c, user.id)
     return accountPage(c, undefined, t('Your password is changed, and other devices are signed out.'))
+  })
+
+  // Taking your data with you, or leaving
+
+  const dataPage = async (c: C, problem?: string) => {
+    const user = c.var.who.user!
+    return web.page(c, t('Your data'), (
+      <>
+        <h1>{t('Your data')}</h1>
+        <Problem text={problem} />
+        <h2>{t('Download')}</h2>
+        <p>{t('A zip file with your profile, everything you wrote, your images and your settings.')}</p>
+        <form method="post" action="/account/data/download"><button class="button">{t('Download my data')}</button></form>
+        <h2>{t('Delete your account')}</h2>
+        {user.suspended ? <p>{t('You are suspended, so ask an admin to delete your account.')}</p> : (
+          <form method="post" action="/account/data/delete" class="stack">
+            <p>{t('Your profile, email address, drafts and notifications are deleted at once and can’t be brought back. What others quoted from you stays in their posts. Backups of the forum may still have your data until they are replaced.')}</p>
+            <Check name="posts" label={t('Also delete everything I wrote')} checked={false} />
+            <p class="meta">{t('Otherwise your posts stay, without your name. A topic that others answered stays either way, but without your text.')}</p>
+            {user.hasPassword && passwordsOn()
+              ? <Field name="password" label={t('Password')} type="password" required maxlength={200} autocomplete="current-password" />
+              : <Field name="username" label={t('Type your username, {username}, to confirm', { username: user.username })} required maxlength={30} autocomplete="off" />}
+            <button>{t('Delete my account')}</button>
+          </form>
+        )}
+      </>
+    ), problem ? 400 : 200)
+  }
+  app.get('/account/data', (c) => (c.var.who.user ? dataPage(c) : web.toSignIn(c)))
+  app.post('/account/data/download', async (c) => {
+    const { user } = c.var.who
+    if (!user) return web.toSignIn(c)
+    if (!web.limits.data.take(user.id)) return web.tooMany(c)
+    return c.body(await exportMember(forum, user), 200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="my-data.zip"' })
+  })
+  app.post('/account/data/delete', async (c) => {
+    const { user } = c.var.who
+    if (!user || user.suspended) return web.notFound(c)
+    const f = await web.form(c)
+    if (!web.limits.signIn.take(`account ${user.id}`)) return web.tooMany(c)
+    if (user.hasPassword && passwordsOn()) {
+      const account = await findAccount(sql, { id: user.id })
+      if (!(await checkPassword(f.keep('password'), account?.passwordHash))) return dataPage(c, t('The password is wrong.'))
+    } else if (f.get('username') !== user.username) return dataPage(c, t('That is not your username.'))
+    if (!(await deleteMember(forum, user, { posts: f.has('posts') }))) return dataPage(c, t('You are the only admin. Make someone else an admin first.'))
+    web.cookie.clear(c, 'session')
+    return web.message(c, 200, t('Your account is deleted'), t('Thank you for having been here.'))
   })
 
   // Profiles

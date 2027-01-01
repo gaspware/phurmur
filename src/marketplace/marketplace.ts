@@ -136,13 +136,9 @@ export class Marketplace {
       const table = x.kind === 'extension' ? 'extensions' : 'themes'
       await sql`UPDATE ${sql(table)} SET latest = ${latest}, withdrawn = ${withdrawn} WHERE id = ${x.id} AND source = ${address}`
       const path = x.kind === 'extension' ? '/admin/extensions' : '/admin/themes'
-      if (withdrawn && withdrawn !== x.withdrawn) await this.#tellAdmins(t('{name} {version} should no longer be used: {reason}', { name: x.name, version: x.version, reason: withdrawn }), path)
-      else if (latest && latest !== x.latest) await this.#tellAdmins(t('{name} {version} is ready to install', { name: x.name, version: latest }), path)
+      if (withdrawn && withdrawn !== x.withdrawn) await forum.tellAdmins(t('{name} {version} should no longer be used: {reason}', { name: x.name, version: x.version, reason: withdrawn }), path)
+      else if (latest && latest !== x.latest) await forum.tellAdmins(t('{name} {version} is ready to install', { name: x.name, version: latest }), path)
     }
     if (failed) throw failed
   }
-
-  #tellAdmins = (text: string, path: string) => this.forum.sql`
-    INSERT INTO notifications (user_id, kind, text, path)
-    SELECT ug.user_id, 'extension', ${text.slice(0, 300)}, ${path} FROM user_groups ug JOIN groups g ON g.id = ug.group_id WHERE g.system = 'admins'`
 }

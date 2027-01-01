@@ -30,6 +30,11 @@ export default function (phurmur) {
 
   // In the topic
 
+  phurmur.memberData({
+    export: (member) => sql`SELECT p.question, o.text AS answer FROM votes v JOIN options o ON o.id = v.option_id JOIN polls p ON p.post_id = o.post_id
+      WHERE v.user_id = ${member.id} ORDER BY o.id`,
+  })
+
   phurmur.slot('post.actions', {
     prepare: (posts, { member }) => load(posts.filter((p) => p.number === 1).map((p) => p.id), member),
     render: (post, context, polls) => post.number === 1 && !polls.has(post.id) && mayManage(post, context.topic, context)

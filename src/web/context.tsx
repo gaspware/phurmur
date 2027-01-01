@@ -6,7 +6,7 @@ import type { Child } from 'hono/jsx'
 import type { View } from '../blocks/render.tsx'
 import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
-import { createLimiter } from '../core/limit.ts'
+import { createLimiter, oneNetwork } from '../core/limit.ts'
 import type { SlotContext, Topic } from '../extensions/api.ts'
 import { createSession, endSession, SESSION_DAYS, type SessionUser } from '../members/queries.ts'
 import type { Draft } from '../themes/store.ts'
@@ -46,6 +46,7 @@ export function createWeb(forum: Forum) {
       report: createLimiter(10, 60 * 60_000),
       upload: createLimiter(30, 60 * 60_000),
       search: createLimiter(30, 60_000),
+      data: createLimiter(5, 60 * 60_000),
     },
 
     cookie: {
@@ -67,10 +68,11 @@ export function createWeb(forum: Forum) {
       web.cookie.set(c, 'session', await createSession(forum.sql, userId), SESSION_DAYS * 86_400)
     },
 
+    /** Who attempts are counted for. */
     address(c: C): string {
       // The last entry is the one our own proxy added. Earlier ones can be made up.
       const forwarded = config.trustProxy && c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()
-      return forwarded || getConnInfo(c).remote.address || 'unknown'
+      return oneNetwork(forwarded || getConnInfo(c).remote.address || 'unknown')
     },
 
     /** A whole page. The view says which layout surrounds the content; without one there is only the header and footer. */
@@ -106,7 +108,8 @@ export function createWeb(forum: Forum) {
     localPath(next: string | undefined): string {
       if (!next?.startsWith('/') || !URL.canParse(next, config.origin)) return '/'
       const url = new URL(next, config.origin)
-      return url.origin === config.origin ? url.pathname + url.search : '/'
+      // A path such as /.//example.com becomes //example.com, which is another site.
+      return url.origin === config.origin && !url.pathname.startsWith('//') ? url.pathname + url.search : '/'
     },
 
     /** The visitor as an extension sees them. */
