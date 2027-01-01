@@ -16,12 +16,14 @@ export type SessionUser = Member & { email: string; hasPassword: boolean; showOn
   provedAt: Date
   twoStep: boolean; messagesFrom: 'all' | 'staff'
   emailAbout: 'all' | 'mentions' | 'none'; autoFollow: boolean; summary: 'none' | 'daily' | 'weekly'
+  /** Null follows the forum. */
+  language: string | null
   /** Null when not suspended. */
   suspended: { until: Date; reason: string } | null
   /** Warnings the member hasn't said they have read. */
   warnings: number
 }
-export type Account = Member & { email: string; confirmed: boolean; passwordHash: string | null }
+export type Account = Member & { email: string; confirmed: boolean; language: string | null; passwordHash: string | null }
 
 export async function findMember(db: Db, by: { id: string } | { username: string }): Promise<Member | null> {
   const [row] = await db<Member[]>`
@@ -37,7 +39,7 @@ export async function findAccount(db: Db, by: { id: string } | { email: string }
     // A username can't contain @, so only one of the two can match.
     : db`lower(username) = lower(${by.name}) OR lower(email) = lower(${by.name})`
   const [row] = await db<Account[]>`
-    SELECT id, username, created_at AS "createdAt", '/uploads/' || avatar AS avatar, email, email_confirmed_at IS NOT NULL AS confirmed,
+    SELECT id, username, created_at AS "createdAt", '/uploads/' || avatar AS avatar, email, language, email_confirmed_at IS NOT NULL AS confirmed,
       password_hash AS "passwordHash"
     FROM users WHERE ${where} LIMIT 1`
   return row ?? null
@@ -80,7 +82,7 @@ export async function createSession(db: Db, userId: string): Promise<string> {
 const sessionUser = async (db: Db, from: ReturnType<Db>) => {
   const [row] = await db<(Omit<SessionUser, 'suspended'> & { until: Date | null; reason: string | null })[]>`
     SELECT u.id, u.username, u.email, u.created_at AS "createdAt", '/uploads/' || u.avatar AS avatar, u.password_hash IS NOT NULL AS "hasPassword",
-      u.show_online AS "showOnline", u.email_about AS "emailAbout", u.auto_follow AS "autoFollow", u.summary, s.last_seen_at AS "seenAt",
+      u.show_online AS "showOnline", u.email_about AS "emailAbout", u.auto_follow AS "autoFollow", u.summary, u.language, s.last_seen_at AS "seenAt",
       s.proved_at AS "provedAt", ${hasTwoStep(db)} AS "twoStep", u.messages_from AS "messagesFrom",
       CASE WHEN u.suspended_until > now() THEN u.suspended_until END AS until, u.suspended_reason AS reason,
       (SELECT count(*)::int FROM warnings WHERE user_id = u.id AND seen_at IS NULL) AS warnings,

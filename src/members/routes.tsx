@@ -1,6 +1,7 @@
 import type { Child } from 'hono/jsx'
 import { checkPassword, hashPassword } from '../core/crypto.ts'
-import { t, tn } from '../core/i18n.ts'
+import { inLanguage, isLanguage, languageNames, t, tn } from '../core/i18n.ts'
+import { groupName } from '../core/permissions.ts'
 import { mailReady } from '../core/mail.ts'
 import { MAX_AVATAR } from '../core/uploads.ts'
 import { listIgnored, mayBeIgnored, setIgnored } from './ignores.ts'
@@ -124,11 +125,11 @@ export function memberRoutes(app: App, web: Web) {
     if (existing?.confirmed) {
       // The page says the same as for a new address and takes as long, so it doesn't reveal who is a member.
       await hashPassword(v.password)
-      await forum.mail({
+      await inLanguage(existing.language, () => forum.mail({
         to: existing.email,
         subject: t('You already have an account at {name}', { name: settings().name }),
         text: t('Someone tried to create an account with this address, but you already have one.\n\nSign in: {url}\n\nIf it wasn’t you, you can ignore this message.', { url: `${config.origin}/sign-in` }),
-      })
+      }))
       return checkMail(c)
     }
     if (existing) await sql`DELETE FROM users WHERE id = ${existing.id} AND email_confirmed_at IS NULL`
@@ -182,11 +183,11 @@ export function memberRoutes(app: App, web: Web) {
   })
   async function sendReset(account: Account) {
     const token = await createToken(sql, 'reset', 60, account.id)
-    await forum.mail({
+    await inLanguage(account.language, () => forum.mail({
       to: account.email,
       subject: t('Choose a new password at {name}', { name: settings().name }),
       text: t('Open this link to choose a new password: {url}\n\nIt works for one hour. If you didn’t ask for it, you can ignore this message.', { url: `${config.origin}/reset/${token}` }),
-    })
+    }))
   }
 
   const resetPage = (c: C, problem?: string) => formPage(c, t('Choose a new password'), problem, <NewPassword />, t('Save password'))
@@ -341,6 +342,15 @@ export function memberRoutes(app: App, web: Web) {
           <select id="messagesFrom" name="messagesFrom">
             <option value="all">{t('Every member')}</option><option value="staff" selected={user.messagesFrom === 'staff'}>{t('Only moderators and admins')}</option>
           </select>
+          {languageNames().length > 1 && (
+            <>
+              <label for="language">{t('Language')}</label>
+              <select id="language" name="language">
+                <option value="">{t('The same as the forum')}</option>
+                {languageNames().map(([code, name]) => <option value={code} lang={code} selected={code === user.language}>{name}</option>)}
+              </select>
+            </>
+          )}
           <Check name="showOnline" label={t('Show me in the list of who is online')} checked={user.showOnline} />
           <button>{t('Save')}</button>
         </form>
@@ -389,6 +399,12 @@ export function memberRoutes(app: App, web: Web) {
             </form>
           </>
         )}
+        {c.var.who.can('api.use') && (
+          <>
+            <h2>{t('Other programs')}</h2>
+            <p><a href="/account/keys">{t('Keys for programs that read or write here for you')}</a></p>
+          </>
+        )}
         <h2>{t('Your data')}</h2>
         <p><a href="/account/data">{t('Download everything the forum has about you, or delete your account')}</a></p>
       </>
@@ -399,11 +415,14 @@ export function memberRoutes(app: App, web: Web) {
     const { user } = c.var.who
     if (!user) return web.toSignIn(c)
     const f = await web.form(c)
+    const wanted = f.has('language') ? f.get('language') : (user.language ?? '')
+    const code = isLanguage(wanted) ? wanted : null
     const about = emails().find(([value]) => value === f.get('emailAbout'))?.[0] ?? user.emailAbout
-    await sql`UPDATE users SET show_online = ${f.has('showOnline')}, auto_follow = ${f.has('autoFollow')}, email_about = ${about},
+    await sql`UPDATE users SET show_online = ${f.has('showOnline')}, auto_follow = ${f.has('autoFollow')}, email_about = ${about}, language = ${code},
       summary = ${summaries().find(([value]) => value === f.get('summary'))?.[0] ?? user.summary},
       messages_from = ${f.has('messagesFrom') ? (f.get('messagesFrom') === 'staff' ? 'staff' : 'all') : user.messagesFrom} WHERE id = ${user.id}`
-    return accountPage(c, undefined, t('Saved.'))
+    user.language = code
+    return inLanguage(code, () => accountPage(c, undefined, t('Saved.')))
   })
   // For public/push.js
   const text64 = (value: string) => Buffer.from(value, 'base64url')
@@ -541,7 +560,7 @@ export function memberRoutes(app: App, web: Web) {
       <>
         <h1 class="row"><Avatar name={member.username} src={member.avatar} /> {member.username}</h1>
         <p class="meta">
-          {t('Joined')} <Time at={member.createdAt} day />{groups.map((g) => <> <span class="tag">{g.name}</span></>)}
+          {t('Joined')} <Time at={member.createdAt} day />{groups.map((g) => <> <span class="tag">{groupName(g)}</span></>)}
         </p>
         {extra}
         {c.var.who.can('members.warn') && c.var.who.user!.id !== member.id && <p><a href={`/u/${encodeURIComponent(member.username)}/moderate`}>{t('Warn or suspend')}</a></p>}

@@ -18,7 +18,7 @@ type About = { phurmurBackup: 1; version: string; at: string; files: boolean; sc
 
 const FORMAT = 1
 /** What belongs to the forum in DATA_DIR. Backups themselves, and anything unknown, stay out. */
-const PARTS = ['secret.key', 'images', 'uploads', 'themes', 'extensions']
+const PARTS = ['secret.key', 'images', 'uploads', 'themes', 'extensions', 'languages']
 const KEEP: Partial<Record<Kind, number>> = { daily: 3, upgrade: 3 }
 const named = /^phurmur-(\d{8}-\d{6})-(manual|daily|upgrade)-v([\w.-]+)\.tar\.gz$/
 const safeName = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,150}\.tar\.gz$/

@@ -51,6 +51,7 @@ export function createWeb(forum: Forum) {
       passkey: createLimiter(40, 15 * 60_000),
       conversation: createLimiter(20, 60 * 60_000),
       data: createLimiter(5, 60 * 60_000),
+      api: createLimiter(120, 60_000),
     },
 
     cookie: {
@@ -90,8 +91,10 @@ export function createWeb(forum: Forum) {
     },
 
     /** A whole page. The view says which layout surrounds the content; without one there is only the header and footer. */
-    page: async (c: C, title: string | null, content: Child, status: Status = 200, view: View = { page: null }) =>
-      c.html(html`<!doctype html>${await pageParts(web, c, title, content, view)}`, status),
+    page: async (c: C, title: string | null, content: Child, status: Status = 200, view: View = { page: null }) => {
+      if (status === 200 && c.req.method === 'GET' && !c.req.path.startsWith('/admin') && !c.get('draft')) forum.stats.seen(c.req.header('user-agent'))
+      return c.html(html`<!doctype html>${await pageParts(web, c, title, content, view)}`, status)
+    },
     message: (c: C, status: Status, title: string, text: string) =>
       web.page(c, title, <><h1>{title}</h1><p>{text}</p><p><a href="/">{t('Go to the front page')}</a></p></>, status),
     notFound: (c: C) => web.message(c, 404, t('Page not found'), t('It may have been moved or removed.')),

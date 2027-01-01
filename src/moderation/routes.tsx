@@ -1,5 +1,5 @@
 import { raw } from 'hono/html'
-import { t } from '../core/i18n.ts'
+import { inLanguage, t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { renderBodies } from '../forum/render.ts'
 import { visiblePost, visibleSection, visibleTopic } from '../forum/access.ts'
@@ -293,13 +293,13 @@ export function moderationRoutes(app: App, web: Web) {
     const until = length === '0' ? null : length === 'forever' ? m.FOREVER : new Date(Date.now() + Number(length) * 86_400_000)
     await m.warn(sql, c.var.who.user!.id, member, { reason, until, hideIn: f.has('hide') ? web.moderated(c) : [], picture: f.has('picture') })
     if (mailReady(forum.settings.all)) {
-      const [row] = await sql<{ email: string }[]>`SELECT email FROM users WHERE id = ${member.id}`
+      const [row] = await sql<{ email: string; language: string | null }[]>`SELECT email, language FROM users WHERE id = ${member.id}`
       const { name } = forum.settings.all
-      await forum.mail({
+      await inLanguage(row!.language, () => forum.mail({
         to: row!.email,
         subject: until ? t('You are suspended at {name}', { name }) : t('A warning from the moderators at {name}', { name }),
         text: `${reason}\n\n${until ? t('You can read but not write for now.') + '\n\n' : ''}${t('See your account: {url}', { url: `${forum.config.origin}/account` })}`,
-      })
+      }))
     }
     return c.redirect(`/u/${encodeURIComponent(member.username)}/moderate?saved`, 303)
   })

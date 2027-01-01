@@ -1,0 +1,19 @@
+{
+  "Reactions": "Reaksjoner",
+  "Members answer a post with an emoji instead of a whole reply.": "Medlemmer svarer på et innlegg med en emoji i stedet for et helt svar.",
+  "Reactions, one per line: an emoji and its name": "Reaksjoner, én per linje: en emoji og navnet",
+  "Only these are shown. One you remove comes back with its numbers if you add it again.": "Bare disse vises. En du fjerner, kommer tilbake med tallene sine hvis du legger den til igjen.",
+  "Tell members about the first reaction to each of their posts": "Si fra til medlemmer om den første reaksjonen på hvert av innleggene deres",
+  "React to posts": "Reagere på innlegg",
+  "React": "Reager",
+  "Who?": "Hvem?",
+  "Reactions received: {n}": "Mottatte reaksjoner: {n}",
+  "Back to the post": "Tilbake til innlegget",
+  "{name} reacted to your post: {reaction}": "{name} reagerte på innlegget ditt: {reaction}",
+  "Like": "Liker",
+  "Love": "Elsker",
+  "Funny": "Morsomt",
+  "Celebrate": "Feirer",
+  "Thinking": "Lurer",
+  "Thanks": "Takk"
+}

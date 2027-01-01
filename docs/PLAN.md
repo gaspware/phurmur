@@ -17,7 +17,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 11. **0.11 Finding and keeping** (done): tags on topics, saving posts for later, ignoring a member, hidden spoiler text, files other than images, link previews and embedded video, and a sitemap and previews for search engines and shared links.
 12. **0.12 Private and safe** (done): private messages between two or more members, and two-step sign-in with an app or a passkey.
 13. **0.13 Live** (done): new posts and notifications without reloading, push notifications, email summaries, and replying by email.
-14. **0.14 Growing**: trust levels that give members more rights by themselves, statistics for admins, an API for other programs, and more languages.
+14. **0.14 Growing** (done): trust levels that give members more rights by themselves, statistics for admins, an API for other programs, and more languages.
 15. **0.15 Official extensions**, each in its own repository: badges, voting on answers and suggestions, articles, and assigning topics to moderators. What they need that the extension API lacks is added to it, so they also test it before it is fixed.
 16. **1.0.0**: the extension API and theme format are fixed.
 
@@ -66,6 +66,10 @@ Later: paid extensions, import from other forum software.
 - **Private messages stay private there too**: the notification only says who wrote.
 - **Summaries are only for those who ask.** They hold what the member hasn't read, and there is none when that is nothing.
 - **Replying by email reads a mailbox over POP3.** Nearly every mail service has it, and it needs no large library. Each notification has its own address to answer to, which works for 60 days, for one member and one topic, and only when the email comes from that member's address. Private messages can't be answered by email, because their text isn't in the email either.
+- **Trust levels are ordinary groups.** A group can take in members by itself, after some days and posts and without a recent warning. What it may do is set in the same table as for every other group, so there is nothing new to learn and an admin can have as many levels as they like. Someone who no longer fits leaves again. Members an admin put in the group stay.
+- **Statistics only keep totals.** Topics, posts and new members are counted from what is there. Pages shown and members seen are added up for each day, and never say who or what.
+- **The API does what the member could do.** It uses the same checks as the pages, leaves out private messages and the admin pages, and only reads unless the key says otherwise. Making keys is for moderators until an admin allows more.
+- **English is the key of every text**, so a language is one file and a missing text shows in English. Emails and notifications are in the language of who gets them. What is stored for everyone, such as why a post waits, is in the language of the forum.
 - **Updates are never installed by themselves.** The admin is told and presses the button, because an extension is trusted code.
 - **Updates only come from where the package came from.** Another marketplace, or a file, can hold something else under the same id.
 - **The checksum comes from the marketplace too**, so it protects against a damaged or swapped file, not against a marketplace that was taken over. Signed listings can be added later.

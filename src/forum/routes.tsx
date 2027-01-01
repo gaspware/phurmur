@@ -6,6 +6,7 @@ import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
 import { Author, Avatar, Pager, Time } from '../web/parts.tsx'
 import { excerpt, firstImage } from '../core/markdown.ts'
+import { titlesOf } from '../members/levels.ts'
 import { listIgnored } from '../members/ignores.ts'
 import { findPage } from './pages.ts'
 import { type Found, mayReply, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
@@ -144,12 +145,12 @@ export function forumRoutes(app: App, web: Web) {
     const sections = reader.moderator ? (await visibleSections(forum, c)).filter((s) => can('topic.create', s.id)) : []
     const context = web.slotContext(c, topic)
     const texts = posts.map((p) => p.body)
-    const [headers, actions, footers, bodies, tags, saved, ignored] = await Promise.all([
+    const [headers, actions, footers, bodies, tags, saved, ignored, titles] = await Promise.all([
       forum.ext.slot('topic.header', [topic], context),
       forum.ext.slot('post.actions', posts, context),
       forum.ext.slot('post.footer', posts, context),
       forum.previews.cards(texts).then((cards) => renderBodies(sql, texts, { cards })).then((all) => Promise.all(all.map((body, i) => forum.ext.postHtml(body, posts[i]!)))),
-      tagsOf(sql, [topic.id]), savedOf(sql, user?.id, posts.map((p) => p.id)), user ? listIgnored(sql, user.id) : [],
+      tagsOf(sql, [topic.id]), savedOf(sql, user?.id, posts.map((p) => p.id)), user ? listIgnored(sql, user.id) : [], titlesOf(forum, posts.map((p) => p.authorId)),
     ])
     const unwanted = new Set(ignored.map((x) => x.id))
     const menus = posts.map((post) => [
@@ -180,7 +181,7 @@ export function forumRoutes(app: App, web: Web) {
           {first !== null && first > 1 && p.number === first && <p class="since">{t('New since your last visit')}</p>}
           <article class="post" id={`post-${p.number}`}>
             <header>
-              <span class="by"><Avatar name={p.author} src={p.avatar} /><Author name={p.author} /><StateTag state={p.number === 1 ? topic.state : p.state} /></span>
+              <span class="by"><Avatar name={p.author} src={p.avatar} /><Author name={p.author} />{p.authorId && titles.has(p.authorId) && <span class="tag">{titles.get(p.authorId)}</span>}<StateTag state={p.number === 1 ? topic.state : p.state} /></span>
               <span class="meta">
                 {p.editedAt && <>{t('Edited')} <Time at={p.editedAt} /> · </>}<a href={`/posts/${p.id}`}><Time at={p.createdAt} /></a>
               </span>

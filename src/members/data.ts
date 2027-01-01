@@ -1,6 +1,6 @@
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate'
 import type { Forum } from '../core/forum.ts'
-import { t } from '../core/i18n.ts'
+import { inLanguage, t } from '../core/i18n.ts'
 import type { Member } from '../extensions/api.ts'
 import { topicPath } from '../forum/queries.ts'
 import { log, recount } from '../moderation/queries.ts'
@@ -9,7 +9,7 @@ import { log, recount } from '../moderation/queries.ts'
 async function collect(forum: Forum, member: Member) {
   const { sql, config } = forum
   const { id } = member
-  const [profile] = await sql`SELECT username, email, email_confirmed_at, created_at, all_read_at, show_online, email_about, auto_follow, summary,
+  const [profile] = await sql`SELECT username, email, email_confirmed_at, created_at, all_read_at, show_online, email_about, auto_follow, summary, language,
     suspended_until, suspended_reason, avatar, password_hash IS NOT NULL AS has_password,
     messages_from, totp_secret IS NOT NULL AS codes_from_app FROM users WHERE id = ${id}`
   const posts = await sql<{ topicId: string; title: string; number: number }[]>`
@@ -36,6 +36,7 @@ async function collect(forum: Forum, member: Member) {
     conversations: await sql`SELECT conversation_id AS conversation, read_number AS read FROM conversation_members WHERE user_id = ${id} ORDER BY conversation_id`,
     message_reports: await sql`SELECT message_id AS message, reason, created_at, handled_at FROM message_reports WHERE reporter_id = ${id} ORDER BY id`,
     passkeys: await sql`SELECT name, created_at, used_at FROM passkeys WHERE user_id = ${id} ORDER BY created_at`,
+    api_keys: await sql`SELECT name, can_write, created_at, used_at FROM api_keys WHERE user_id = ${id} ORDER BY id`,
     push_devices: await sql`SELECT endpoint, created_at FROM push_devices WHERE user_id = ${id} ORDER BY id`,
     read_topics: await sql`SELECT topic_id AS topic, read_at FROM topic_reads WHERE user_id = ${id} ORDER BY topic_id`,
     notifications: await sql`SELECT kind, topic_id AS topic, text, created_at, seen_at FROM notifications WHERE user_id = ${id} ORDER BY id`,
@@ -88,7 +89,8 @@ export async function exportMember(forum: Forum, member: Member): Promise<Readab
  */
 export async function deleteMember(forum: Forum, member: Member, { posts, actorId }: { posts: boolean; actorId?: string }): Promise<boolean> {
   const { id } = member
-  const done = await forum.sql.begin(async (tx) => {
+  // What stays is for everyone, so it is in the language of the forum.
+  const done = await inLanguage(null, () => forum.sql.begin(async (tx) => {
     // Locked, so two admins can't leave at the same moment.
     const [admins] = await tx<{ id: string }[]>`SELECT id FROM groups WHERE system = 'admins' FOR UPDATE`
     const inAdmins = await tx<{ id: string }[]>`SELECT user_id AS id FROM user_groups WHERE group_id = ${admins!.id}`
@@ -113,7 +115,7 @@ export async function deleteMember(forum: Forum, member: Member, { posts, actorI
     await tx`DELETE FROM users WHERE id = ${id}`
     if (actorId) await log(tx, { actorId, action: 'remove', subject: t('a member'), detail: posts ? t('with everything they wrote') : '' })
     return true
-  })
+  }))
   if (done) {
     await forum.ext.removeMember(member)
     await forum.uploads.cleanUp()

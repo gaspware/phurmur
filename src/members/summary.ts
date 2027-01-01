@@ -1,5 +1,5 @@
 import type { Forum } from '../core/forum.ts'
-import { t, tn } from '../core/i18n.ts'
+import { inLanguage, t, tn } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { excerpt } from '../core/markdown.ts'
 import { topicPath } from '../forum/queries.ts'
@@ -40,7 +40,7 @@ async function summary(forum: Forum, { id, email, since }: { id: string; email: 
   const [notices, messages] = await Promise.all([countNotices(sql, id, sections), countNew(sql, id)])
   const more = topics[0]!.total - topics.length
   const stop = `${origin}/unsubscribe/${unsubscribeToken(forum.vault, { user: id, topic: null, summary: true })}`
-  await forum.mail({
+  await inLanguage(who.user!.language, () => forum.mail({
     to: email, subject: t('What’s new on {name}', { name }), unsubscribe: stop,
     text: [
       t('This is what you haven’t read yet on {name}.', { name }),
@@ -53,5 +53,5 @@ async function summary(forum: Forum, { id, email, since }: { id: string; email: 
       ...(messages ? [tn('You have {n} conversation with something new: {url}', 'You have {n} conversations with something new: {url}', messages, { url: `${origin}/messages` })] : []),
       '—', t('You asked for this summary. Stop it: {url}', { url: stop }),
     ].join('\n\n'),
-  })
+  }))
 }

@@ -1,5 +1,5 @@
 import type { Forum } from '../core/forum.ts'
-import { t } from '../core/i18n.ts'
+import { inLanguage, t } from '../core/i18n.ts'
 
 export const MAX_BODY = 20_000
 export const MAX_TITLE = 150
@@ -26,12 +26,13 @@ export async function checkPost(
   const text = plain(`${post.title ?? ''}\n${post.body}`)
   const word = s.heldWords.find((w) => text.includes(plain(w)))
   const links = text.match(/https?:\/\/|www\.|\]\(\/uploads\//g)?.length ?? 0
-  return {
+  // Moderators read this, so it isn't in the language of the member.
+  return inLanguage(null, () => ({
     hold: isNew && shown < s.approveFirst ? t('One of this member’s first posts')
       : word ? t('Contains “{word}”', { word })
       : newcomer && links > s.newcomerLinks ? t('Many links from a new member')
       : undefined,
-  }
+  }))
 }
 
 /** Why a post can't be saved, or why it has to wait for a moderator. The same for a post written on the page and by email. */

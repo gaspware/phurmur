@@ -98,7 +98,7 @@ export async function testForum({ setUp = true } = {}) {
       send(path, { method: 'POST', body: new URLSearchParams(fields), headers })
     return {
       get: (path: string) => send(path),
-      post, live,
+      post, live, send,
       upload: (path: string, file: Uint8Array, name = 'extension.zip', field = 'file', more: Record<string, string> = {}) => {
         const body = new FormData()
         for (const [key, value] of Object.entries(more)) body.set(key, value)

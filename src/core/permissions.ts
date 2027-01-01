@@ -1,6 +1,7 @@
 import type { SessionUser } from '../members/queries.ts'
 import type { Who } from '../web/context.tsx'
 import type { Db } from '../db/client.ts'
+import { t } from './i18n.ts'
 
 export type SystemGroup = 'guests' | 'members' | 'moderators' | 'admins'
 export type PermissionDef = {
@@ -11,7 +12,15 @@ export type PermissionDef = {
   /** The built-in groups that have it until an admin changes that. */
   defaults: Exclude<SystemGroup, 'admins'>[]
 }
-export type Group = { id: string; name: string; system: SystemGroup | null }
+export type Group = {
+  id: string; name: string; system: SystemGroup | null
+  /** Whether its name is beside what its members write. */
+  shown: boolean
+  /** Members join by themselves after this many days, with this many posts, and this long without a warning. Null: only an admin adds them. */
+  autoDays: number | null; autoPosts: number; autoClean: number
+}
+/** The names of the built-in groups are translated, and those the admin made are as written. */
+export const groupName = (g: Group) => (g.system ? t(g.name) : g.name)
 type Rule = { group_id: string; section_id: string | null; permission: string; allowed: boolean }
 
 export const corePermissions: PermissionDef[] = [
@@ -22,6 +31,7 @@ export const corePermissions: PermissionDef[] = [
   { id: 'file.upload', label: 'Attach files to posts', scope: 'forum', defaults: ['members', 'moderators'] },
   { id: 'tag.create', label: 'Make new tags', scope: 'forum', defaults: ['members', 'moderators'] },
   { id: 'message.send', label: 'Send private messages', scope: 'forum', defaults: ['members', 'moderators'] },
+  { id: 'api.use', label: 'Make keys for other programs', scope: 'forum', defaults: ['moderators'] },
   { id: 'moderate', label: 'Moderate topics and replies', scope: 'section', defaults: ['moderators'] },
   { id: 'members.warn', label: 'Warn and suspend members', scope: 'forum', defaults: ['moderators'] },
 ]
@@ -39,7 +49,8 @@ export class Permissions {
   defs = new Map(corePermissions.map((p) => [p.id, p]))
 
   async load(db: Db) {
-    this.groups = await db<Group[]>`SELECT id, name, system FROM groups ORDER BY position, id`
+    this.groups = await db<Group[]>`SELECT id, name, system, shown,
+      auto_days AS "autoDays", auto_posts AS "autoPosts", auto_clean AS "autoClean" FROM groups ORDER BY position, id`
     const rules = await db<Rule[]>`SELECT group_id, section_id, permission, allowed FROM permissions`
     this.#rules = new Map(rules.map((r) => [this.#key(r.group_id, r.section_id, r.permission), r.allowed]))
     const sections = await db<{ id: string; parent_id: string | null }[]>`SELECT id, parent_id FROM sections`

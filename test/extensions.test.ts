@@ -42,10 +42,10 @@ test('marked answers: author and moderators only, and removed without a trace', 
   const page = (await f.visitor().get(topic)).text
   assert.match(page, /Go to the answer/)
   assert.equal(page.match(/This is the answer/g)?.length, 1)
-  assert.match(page, /x-assets\/answers\/1\.1\.1\/answers\.css/)
-  assert.equal((await bo.get('/x-assets/answers/1.1.1/answers.css')).status, 200)
+  assert.match(page, /x-assets\/answers\/1\.2\.0\/answers\.css/)
+  assert.equal((await bo.get('/x-assets/answers/1.2.0/answers.css')).status, 200)
   for (const path of ['../index.js', '..%2findex.js', '%2e%2e/index.js']) {
-    assert.notEqual((await bo.get(`/x-assets/answers/1.1.1/${path}`)).status, 200, path)
+    assert.notEqual((await bo.get(`/x-assets/answers/1.2.0/${path}`)).status, 200, path)
   }
   assert.match((await f.admin.get('/admin/groups')).text, /Mark answers in other people/)
 

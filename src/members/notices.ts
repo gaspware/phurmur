@@ -1,5 +1,5 @@
 import type { Forum } from '../core/forum.ts'
-import { t } from '../core/i18n.ts'
+import { inLanguage, t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { addressed } from '../core/markdown.ts'
 import { withoutSpoilers } from '../core/spoiler.ts'
@@ -9,7 +9,7 @@ import { ignoredBy } from './ignores.ts'
 import { cutLine, replyAddress } from './mail-in.ts'
 import { postPath, type Post, type Topic } from '../forum/queries.ts'
 
-export type Kind = 'reply' | 'mention' | 'quote' | 'approved' | 'extension'
+export type Kind = 'reply' | 'mention' | 'quote' | 'approved' | 'extension' | 'group'
 export type Notice = {
   id: string; kind: Kind; actor: string | null; replies: number; createdAt: Date; seen: boolean
   topicId: string | null; title: string | null; number: number | null; text: string | null; path: string | null
@@ -38,6 +38,7 @@ export function noticeText(n: Notice): string {
     case 'quote': return t('{name} quoted you in “{title}”', values)
     case 'approved': return n.number === 1 ? t('Your topic “{title}” was approved', values) : t('Your reply in “{title}” was approved', values)
     case 'extension': return n.text ?? ''
+    case 'group': return t('You are now in the group “{name}”. Thank you for being here!', { name: n.text ?? '' })
     case 'reply': return n.replies === 1 ? t('{name} replied in “{title}”', values) : t('{n} new replies in “{title}”', values)
   }
 }
@@ -119,7 +120,8 @@ export class Notices {
     const who = row && (await this.forum.whoIs(row.userId))
     const n = who && (await findNotice(sql, row!.userId, id, permissions.sections.filter((s) => who.can('section.view', s))))
     if (!n) return
-    await devices.tell(row!.userId, { title: noticeText(n), path: `/notifications/${n.id}`, tag: n.topicId ? `topic-${n.topicId}` : undefined })
+    const title = inLanguage(who!.user!.language, () => noticeText(n))
+    await devices.tell(row!.userId, { title, path: `/notifications/${n.id}`, tag: n.topicId ? `topic-${n.topicId}` : undefined })
   }
   /** The "message-push" job. Like the email, it doesn't say what was written. */
   async pushMessage({ conversationId, userId, authorId, number }: { conversationId: string; userId: string; authorId: string; number: number }) {
@@ -127,7 +129,9 @@ export class Notices {
     const conversation = await findConversation(sql, conversationId, userId)
     if (!conversation || conversation.readNumber >= number) return
     const author = conversation.others.find((x) => x.id === authorId)?.username
-    await devices.tell(userId, { title: t('{name} sent you a private message', { name: author ?? t('Someone') }), path: `/messages/${conversationId}`, tag: `conversation-${conversationId}` })
+    const who = await this.forum.whoIs(userId)
+    const title = inLanguage(who?.user?.language, () => t('{name} sent you a private message', { name: author ?? t('Someone') }))
+    await devices.tell(userId, { title, path: `/messages/${conversationId}`, tag: `conversation-${conversationId}` })
   }
 
   /** Someone wrote in a conversation. */
@@ -144,24 +148,26 @@ export class Notices {
     const { sql, settings, config, vault } = this.forum
     const conversation = await findConversation(sql, conversationId, userId)
     if (!conversation || conversation.readNumber >= number) return
-    const [to] = await sql<{ email: string; author: string | null }[]>`
-      SELECT email, (SELECT username FROM users WHERE id = ${authorId}) AS author FROM users WHERE id = ${userId} AND email_about <> 'none'`
+    const [to] = await sql<{ email: string; language: string | null; author: string | null }[]>`
+      SELECT email, language, (SELECT username FROM users WHERE id = ${authorId}) AS author FROM users WHERE id = ${userId} AND email_about <> 'none'`
     if (!to) return
     const { name } = settings.all
-    const text = t('{name} sent you a private message', { name: to.author ?? t('Someone') })
-    const stop = `${config.origin}/unsubscribe/${unsubscribeToken(vault, { user: userId, topic: null })}`
-    await this.forum.mail({
-      to: to.email, subject: `[${name}] ${text}`,
-      text: [`${text}.`, t('Read it on {name}: {url}', { name, url: `${config.origin}/messages/${conversationId}` }), '—', t('Stop these messages: {url}', { url: stop })].join('\n\n'),
-      unsubscribe: stop,
+    await inLanguage(to.language, () => {
+      const text = t('{name} sent you a private message', { name: to.author ?? t('Someone') })
+      const stop = `${config.origin}/unsubscribe/${unsubscribeToken(vault, { user: userId, topic: null })}`
+      return this.forum.mail({
+        to: to.email, subject: `[${name}] ${text}`,
+        text: [`${text}.`, t('Read it on {name}: {url}', { name, url: `${config.origin}/messages/${conversationId}` }), '—', t('Stop these messages: {url}', { url: stop })].join('\n\n'),
+        unsubscribe: stop,
+      })
     })
   }
 
   /** The "notices" job. Each message becomes a job of its own, so one bad address doesn't send the others twice. */
   async mail({ ids }: { ids: string[] }) {
     const { sql, settings, config, vault } = this.forum
-    const rows = await sql<(Notice & { userId: string; email: string; about: string; sectionId: string; body: string })[]>`
-      SELECT ${columns(sql)}, n.user_id AS "userId", u.email, u.email_about AS about, t.section_id AS "sectionId", p.body
+    const rows = await sql<(Notice & { userId: string; email: string; language: string | null; about: string; sectionId: string; body: string })[]>`
+      SELECT ${columns(sql)}, n.user_id AS "userId", u.email, u.language, u.email_about AS about, t.section_id AS "sectionId", p.body
       FROM ${joined(sql)} JOIN users u ON u.id = n.user_id
       WHERE n.id = ANY (${ids}::bigint[]) AND n.seen_at IS NULL AND u.email_about <> 'none' AND t.state = 'shown' AND p.state = 'shown'`
     if (!rows.length) return
@@ -169,19 +175,21 @@ export class Notices {
     const { name } = settings.all
     for (const n of rows) {
       if (!allowed.has(n.userId) || (n.about === 'mentions' && n.kind === 'reply')) continue
-      const stop = `${config.origin}/unsubscribe/${unsubscribeToken(vault, { user: n.userId, topic: n.kind === 'reply' ? n.topicId : null })}`
-      const body = withoutSpoilers(n.body, `(${t('Hidden text')})`)
-      const start = body.length > 1500 ? `${body.slice(0, 1500)}…` : body
-      const text = start.replaceAll('](/', `](${config.origin}/`)
-      const replyTo = n.topicId && n.kind !== 'approved' ? replyAddress(this.forum, n.userId, n.topicId) : undefined
-      await this.forum.mail({
-        to: n.email, replyTo,
-        subject: `[${name}] ${noticeText(n)}`.replace(/\s+/g, ' '),
-        text: [
-          ...(replyTo ? [cutLine()] : []), `${noticeText(n)}:`, ...(n.kind === 'approved' ? [] : [text]), t('Read it on {name}: {url}', { name, url: config.origin + noticePath(n) }),
-          ...(replyTo ? [t('You can also answer this email. Everyone in the topic sees what you write.')] : []), '—', n.kind === 'reply' ? t('You get this because you follow the topic. Stop: {url}', { url: stop }) : t('Stop these messages: {url}', { url: stop }),
-        ].join('\n\n'),
-        unsubscribe: stop,
+      await inLanguage(n.language, () => {
+        const stop = `${config.origin}/unsubscribe/${unsubscribeToken(vault, { user: n.userId, topic: n.kind === 'reply' ? n.topicId : null })}`
+        const body = withoutSpoilers(n.body, `(${t('Hidden text')})`)
+        const start = body.length > 1500 ? `${body.slice(0, 1500)}…` : body
+        const text = start.replaceAll('](/', `](${config.origin}/`)
+        const replyTo = n.topicId && n.kind !== 'approved' ? replyAddress(this.forum, n.userId, n.topicId) : undefined
+        return this.forum.mail({
+          to: n.email, replyTo,
+          subject: `[${name}] ${noticeText(n)}`.replace(/\s+/g, ' '),
+          text: [
+            ...(replyTo ? [cutLine()] : []), `${noticeText(n)}:`, ...(n.kind === 'approved' ? [] : [text]), t('Read it on {name}: {url}', { name, url: config.origin + noticePath(n) }),
+            ...(replyTo ? [t('You can also answer this email. Everyone in the topic sees what you write.')] : []), '—', n.kind === 'reply' ? t('You get this because you follow the topic. Stop: {url}', { url: stop }) : t('Stop these messages: {url}', { url: stop }),
+          ].join('\n\n'),
+          unsubscribe: stop,
+        })
       })
     }
   }

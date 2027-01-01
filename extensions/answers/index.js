@@ -2,7 +2,7 @@
 
 /** @param {import('../../src/extensions/api.ts').ExtensionApi} phurmur */
 export default async function (phurmur) {
-  const { html, sql } = phurmur
+  const { html, sql, t } = phurmur
 
   phurmur.permission({ id: 'mark-any', label: 'Mark answers in other people’s topics', scope: 'section', defaults: ['moderators'] })
 
@@ -20,13 +20,13 @@ export default async function (phurmur) {
   phurmur.slot('topic.header', {
     render: async (topic) => {
       const answer = await answerOf(topic.id)
-      return answer && html`<p class="answers-mark">✓ <a href="${phurmur.topics.url(topic, answer.number)}">Go to the answer</a></p>`
+      return answer && html`<p class="answers-mark">✓ <a href="${phurmur.topics.url(topic, answer.number)}">${t('Go to the answer')}</a></p>`
     },
   })
 
   phurmur.slot('post.footer', {
     prepare: (posts, { topic }) => answerOf(topic.id),
-    render: (post, context, answer) => answer?.postId === post.id && html`<p class="answers-mark">✓ This is the answer</p>`,
+    render: (post, context, answer) => answer?.postId === post.id && html`<p class="answers-mark">✓ ${t('This is the answer')}</p>`,
   })
 
   phurmur.slot('post.actions', {
@@ -35,7 +35,7 @@ export default async function (phurmur) {
       if (post.number === 1 || !mayMark(context.topic, context)) return null
       const marked = answer?.postId === post.id
       return html`<form method="post" action="${phurmur.url(`${post.id}/${marked ? 'unmark' : 'mark'}`)}">
-        <button class="link">${marked ? 'Not the answer' : 'Mark as answer'}</button>
+        <button class="link">${marked ? t('Not the answer') : t('Mark as answer')}</button>
       </form>`
     },
   })

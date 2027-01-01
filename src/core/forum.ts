@@ -11,19 +11,21 @@ import { cleanTags } from '../forum/tags.ts'
 import { cleanUp, createUser, findMember, findPerson } from '../members/queries.ts'
 import { Devices } from '../members/devices.ts'
 import { MailIn, mailInReady } from '../members/mail-in.ts'
+import { levelsJob } from '../members/levels.ts'
 import { Notices } from '../members/notices.ts'
 import { sendSummaries } from '../members/summary.ts'
 import { cleanConversations } from '../messages/queries.ts'
 import { Backups } from '../backup/backups.ts'
 import { Marketplace } from '../marketplace/marketplace.ts'
 import { openVault, type Vault } from './crypto.ts'
-import { t } from './i18n.ts'
+import { addLanguages, language, readLanguages, t } from './i18n.ts'
 import { Images } from './images.ts'
 import { Jobs, type JobHandler } from './jobs.ts'
 import { Live } from './live.ts'
 import { sendMail, type Mail } from './mail.ts'
 import { Permissions, whoOf } from './permissions.ts'
 import { SettingsStore } from './settings.ts'
+import { Stats } from './stats.ts'
 import { Updates } from './updates.ts'
 import { Uploads } from './uploads.ts'
 import { version } from '../web/version.ts'
@@ -35,6 +37,7 @@ export class Forum {
   readonly permissions = new Permissions()
   readonly jobs: Jobs
   readonly live = new Live()
+  readonly stats: Stats
   readonly ext: ExtensionHost
   readonly images: Images
   readonly uploads: Uploads
@@ -58,6 +61,7 @@ export class Forum {
     this.uploads = new Uploads(sql, join(config.dataDir, 'uploads'))
     this.notices = new Notices(this)
     this.devices = new Devices(this)
+    this.stats = new Stats(sql)
     this.mailIn = new MailIn(this)
     this.previews = new Previews(this)
     this.themes = new Themes(this)
@@ -81,6 +85,8 @@ export class Forum {
       await cleanConversations(sql)
     } }, { name: 'marketplace', minutes: 24 * 60, run: () => this.marketplace.check() },
     { name: 'summaries', minutes: 60, run: () => sendSummaries(this) },
+    { name: 'levels', minutes: 60, run: () => levelsJob(this) },
+    { name: 'statistics', minutes: 10, run: () => this.stats.save() },
     ...(mailInReady(this.settings.all) ? [{ name: 'mail-in', minutes: 1, run: () => this.mailIn.check() }] : []),
     ...(this.settings.all.checkVersion ? [{ name: 'version', minutes: 24 * 60, run: () => this.updates.check() }] : []),
     ...(this.settings.all.dailyBackup ? [{ name: 'backup', minutes: 24 * 60, run: () => this.dailyBackup() }] : []), ...this.ext.schedules()]
@@ -105,6 +111,7 @@ export class Forum {
       const applied = await migrate(sql, migrations)
       if (applied.length) console.log(`Database updated: ${applied.join(', ')}`)
       const forum = new Forum(config, sql, vault)
+      addLanguages(readLanguages(join(config.dataDir, 'languages')))
       await forum.settings.load(sql)
       await forum.permissions.load(sql)
       await forum.themes.load()
@@ -120,6 +127,7 @@ export class Forum {
 
   async close() {
     await this.jobs.stop()
+    await this.stats.save().catch((err) => this.report('statistics', err))
     await this.ext.stop()
     await this.sql.end({ timeout: 5 })
   }
@@ -214,7 +222,7 @@ export class Forum {
       return id
     })
     if (!id) return null
-    await this.settings.save(this.sql, { name: input.name, guideDone: false })
+    await this.settings.save(this.sql, { name: input.name, language: language(), guideDone: false })
     await this.permissions.load(this.sql)
     return id
   }

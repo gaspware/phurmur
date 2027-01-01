@@ -1,12 +1,14 @@
 /** @param {import('../../src/extensions/api.ts').ExtensionApi} phurmur */
 export default function (phurmur) {
-  const { html, sql } = phurmur
+  const { html, sql, t } = phurmur
 
   /** Name by emoji, in the admin's order. */
   const choices = new Map(phurmur.setting('choices').split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
     const [emoji, ...name] = line.split(/\s+/)
     return [emoji, name.join(' ') || emoji]
   }))
+  // The names the admin didn't change are translated.
+  const nameOf = (emoji) => t(choices.get(emoji))
 
   phurmur.permission({ id: 'react', label: 'React to posts', scope: 'section', defaults: ['members'] })
 
@@ -22,7 +24,7 @@ export default function (phurmur) {
     render: (post, context, byPost) => {
       const given = new Map((byPost.get(post.id) ?? []).map((r) => [r.emoji, r]))
       const may = mayReact(post, context.topic, context)
-      const all = [...choices].map(([emoji, name]) => ({ emoji, name, n: given.get(emoji)?.n ?? 0, mine: given.get(emoji)?.mine ?? false }))
+      const all = [...choices.keys()].map((emoji) => ({ emoji, name: nameOf(emoji), n: given.get(emoji)?.n ?? 0, mine: given.get(emoji)?.mine ?? false }))
       const used = all.filter((r) => r.n > 0)
       const unused = all.filter((r) => r.n === 0)
       if (!used.length && !may) return null
@@ -30,11 +32,11 @@ export default function (phurmur) {
       const list = may
         ? used.map(button)
         : used.map(({ emoji, name, n }) => html`<span class="reactions-count" title="${name}"><span aria-hidden="true">${emoji}</span><span class="unseen">${name}</span> ${n}</span>`)
-      const who = used.length > 0 && html`<a href="${phurmur.url(post.id)}" rel="nofollow">Who?</a>`
+      const who = used.length > 0 && html`<a href="${phurmur.url(post.id)}" rel="nofollow">${t('Who?')}</a>`
       if (!may) return html`<div class="reactions">${list}${who}</div>`
       return html`<form class="reactions" method="post" action="${phurmur.url(post.id)}">
         ${list}
-        ${unused.length > 0 && html`<details><summary title="React">☺${used.length ? html`<span class="unseen">React</span>` : ' React'}</summary><div>${unused.map(button)}</div></details>`}
+        ${unused.length > 0 && html`<details><summary title="${t('React')}">☺${used.length ? html`<span class="unseen">${t('React')}</span>` : ` ${t('React')}`}</summary><div>${unused.map(button)}</div></details>`}
         ${who}
       </form>`
     },
@@ -49,7 +51,7 @@ export default function (phurmur) {
       const [{ n }] = await sql`SELECT count(*)::int AS n FROM reactions r
         JOIN public.posts p ON p.id = r.post_id AND p.state = 'shown' JOIN public.topics t ON t.id = p.topic_id AND t.state = 'shown'
         WHERE p.author_id = ${member.id} AND r.emoji = ANY (${[...choices.keys()]})`
-      return n > 0 && html`<p class="meta">Reactions received: ${n}</p>`
+      return n > 0 && html`<p class="meta">${t('Reactions received: {n}', { n })}</p>`
     },
   })
 
@@ -67,9 +69,9 @@ export default function (phurmur) {
     const people = await sql`SELECT r.emoji, u.username FROM reactions r JOIN public.users u ON u.id = r.user_id
       WHERE r.post_id = ${post.id} ORDER BY r.created_at DESC LIMIT 500`
     return {
-      title: 'Reactions',
-      body: html`<p><a href="${phurmur.topics.url(topic, post.number)}">Back to the post</a></p>
-        ${[...choices].map(([emoji, name]) => [emoji, name, people.filter((p) => p.emoji === emoji)]).filter(([, , list]) => list.length).map(([emoji, name, list]) => html`
+      title: t('Reactions'),
+      body: html`<p><a href="${phurmur.topics.url(topic, post.number)}">${t('Back to the post')}</a></p>
+        ${[...choices.keys()].map((emoji) => [emoji, nameOf(emoji), people.filter((p) => p.emoji === emoji)]).filter(([, , list]) => list.length).map(([emoji, name, list]) => html`
           <h2><span aria-hidden="true">${emoji}</span> ${name}</h2>
           <p class="people">${list.map((p) => html`<a href="/u/${encodeURIComponent(p.username)}">${p.username}</a> `)}</p>`)}`,
     }
@@ -88,7 +90,7 @@ export default function (phurmur) {
         ON CONFLICT (post_id, user_id) DO UPDATE SET emoji = excluded.emoji, created_at = now()`
       if (phurmur.setting('notify') && post.authorId) {
         const first = await sql`INSERT INTO told (post_id) VALUES (${post.id}) ON CONFLICT DO NOTHING`
-        if (first.count) await phurmur.notify(post.authorId, { text: `${member.username} reacted to your post: ${emoji} ${choices.get(emoji)}`, path: `/posts/${post.id}` })
+        if (first.count) await phurmur.notify(post.authorId, () => ({ text: t('{name} reacted to your post: {reaction}', { name: member.username, reaction: `${emoji} ${nameOf(emoji)}` }), path: `/posts/${post.id}` }))
       }
     }
     return { redirect: phurmur.topics.url(topic, post.number) }

@@ -2,8 +2,9 @@ import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { html, raw } from 'hono/html'
-import { checkBlock, type BlockInfo } from '../blocks/types.ts'
+import { checkBlock, type BlockInfo, type Option } from '../blocks/types.ts'
 import type { Forum } from '../core/forum.ts'
+import { formatDate, inLanguage, language, readLanguages, translator, type Texts } from '../core/i18n.ts'
 import { renderMarkdown } from '../core/markdown.ts'
 import { corePermissions, type PermissionDef } from '../core/permissions.ts'
 import { connect, type Sql } from '../db/client.ts'
@@ -41,6 +42,7 @@ type Loaded = {
   jobs: Map<string, (data: any) => unknown>
   schedules: { name: string; minutes: number; run: () => unknown }[]
   stop: (() => unknown)[]
+  languages: Map<string, Texts>
   sql?: Sql
 }
 
@@ -56,6 +58,23 @@ const splitPath = (path: string) => path.split('/').filter(Boolean)
 /** Callers can have more, such as the email address, which is not for extensions. */
 const plain = ({ id, username, createdAt, avatar }: Member): Member => ({ id, username, createdAt, avatar })
 const shown = <T extends { state: q.State }>(x: T | null) => (x?.state === 'shown' ? x : null)
+
+/** A block with its texts in the language of whoever looks. */
+const blockInWords = (def: BlockDef, t: (text: string) => string): BlockDef => {
+  const options = (list: Option[]) => list.map((o): Option => (typeof o === 'string' ? { value: o, label: t(o) } : { ...o, label: t(o.label) }))
+  const { fields, variants, ...rest } = def.schema ?? {}
+  return {
+    ...def, name: t(def.name), description: def.description && t(def.description), category: def.category && t(def.category),
+    schema: {
+      ...rest,
+      fields: fields?.map((f) => ({
+        ...f, label: t(f.label), help: f.help && t(f.help), options: f.options && options(f.options),
+        default: typeof f.default === 'string' && ['text', 'textarea'].includes(f.type) ? t(f.default) : f.default,
+      })),
+      variants: variants?.map((v) => ({ ...v, label: t(v.label), options: options(v.options) })),
+    },
+  }
+}
 
 export class ExtensionHost {
   #loaded: Loaded[] = []
@@ -85,7 +104,8 @@ export class ExtensionHost {
     for (const id of [...ids].sort()) {
       const row = rows.get(id)
       try {
-        const manifest = await this.#manifest(this.#dir(row ?? { id, folder: null }))
+        const dir = this.#dir(row ?? { id, folder: null })
+        const manifest = this.#inWords(await this.#manifest(dir), dir)
         found.push({
           manifest, bundled: !row?.folder, enabled: row?.enabled ?? false, error: row?.error ?? null,
           running: this.#loaded.some((x) => x.manifest.id === id), settings: this.#settings(manifest, row?.settings ?? {}),
@@ -96,6 +116,15 @@ export class ExtensionHost {
       }
     }
     return found
+  }
+
+  /** The manifest with its texts in the language of whoever looks, also while the extension is off. */
+  #inWords(manifest: Manifest, dir: string): Manifest {
+    const { t } = translator(readLanguages(join(dir, 'languages')))
+    return {
+      ...manifest, name: t(manifest.name), description: t(manifest.description),
+      settings: manifest.settings.map((f) => ({ ...f, label: t(f.label), help: f.help && t(f.help) })),
+    }
   }
 
   #manifest = async (dir: string) => parseManifest(await readFile(join(dir, 'phurmur.json'), 'utf8'))
@@ -233,7 +262,7 @@ export class ExtensionHost {
     }
     const x: Loaded = {
       manifest, dir, assets: `/x-assets/${row.id}/${row.folder?.split('/')[1] ?? manifest.version}/`, sql: partial.sql,
-      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], jobs: new Map(), schedules: [], stop: [],
+      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
     }
     partial.x = x
     const module = (await import(pathToFileURL(join(dir, manifest.entry)).href)) as { default?: Setup }
@@ -255,10 +284,23 @@ export class ExtensionHost {
     const need = (capability: Capability) => {
       if (!x.manifest.capabilities.includes(capability)) throw new Error(`Add "${capability}" to capabilities in phurmur.json to use this`)
     }
+    const words = translator(x.languages)
+    /** Extensions can give a function, which then runs in the language of the member it is for. */
+    const inTheirs = async <T,>(memberId: string, make: T | (() => T)): Promise<T> => {
+      if (typeof make !== 'function') return make
+      const [row] = await forum.sql<{ language: string | null }[]>`SELECT language FROM users WHERE id = ${memberId}`
+      return inLanguage(row?.language, make as () => T)
+    }
     return {
       id,
       version: x.manifest.version,
       html,
+      t: words.t,
+      tn: words.tn,
+      date: formatDate,
+      get language() {
+        return language()
+      },
       setting: (key) => {
         if (!(key in settings)) throw new Error(`phurmur.json has no setting "${key}"`)
         return settings[key]
@@ -279,7 +321,9 @@ export class ExtensionHost {
       permission: (def) => {
         if (!/^[a-z][a-z0-9.-]{0,40}$/.test(def.id)) throw new Error(`"${def.id}" is not a valid permission id`)
         x.permissions.push({
-          id: permissionId(id, def.id), label: def.label, scope: def.scope ?? 'forum', defaults: def.defaults ?? [],
+          id: permissionId(id, def.id), get label() {
+            return words.t(def.label)
+          }, scope: def.scope ?? 'forum', defaults: def.defaults ?? [],
         })
       },
       route: (method, path, handle) => {
@@ -321,15 +365,17 @@ export class ExtensionHost {
       sections: { list: async () => q.listSections(forum.sql) },
       members: {
         get: (memberId) => findMember(forum.sql, { id: memberId }),
-        mail: async (memberId, { subject, text }) => {
+        mail: async (memberId, message) => {
           need('mail')
+          const { subject, text } = await inTheirs(memberId, message)
           const [row] = await forum.sql<{ email: string }[]>`
             SELECT email FROM users WHERE id = ${memberId} AND email_confirmed_at IS NOT NULL`
           if (row) await forum.mail({ to: row.email, subject, text })
         },
       },
-      notify: async (memberId, { text, path }) => {
+      notify: async (memberId, message) => {
         need('notifications')
+        const { text, path } = await inTheirs(memberId, message)
         if (!/^\/(?![/\\])/.test(path)) throw new Error('The path must start with one /')
         await forum.notices.added(await forum.sql`INSERT INTO notifications (user_id, kind, extension, text, path)
           SELECT id, 'extension', ${id}, ${String(text).slice(0, 300)}, ${path} FROM users WHERE id = ${memberId} RETURNING id, user_id AS "userId"`)
@@ -405,7 +451,7 @@ export class ExtensionHost {
   /** The blocks extensions add, by the name layouts use. */
   get blocks() {
     return new Map<string, RunningBlock>(this.#loaded.flatMap((x) => x.blocks.map((def) => [`${x.manifest.id}-${def.slug}`, {
-      extension: x.manifest.id, def,
+      extension: x.manifest.id, def: blockInWords(def, translator(x.languages).t),
       render: async (data: Record<string, any>, context: BlockContext) => {
         const piece = await def.render(data, context)
         return piece == null || piece === false || piece === '' ? null : await html`${piece}`

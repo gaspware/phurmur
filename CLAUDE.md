@@ -14,7 +14,8 @@ Self-hosted community platform: TypeScript, Hono, PostgreSQL. The build order an
 - Check `can('section.view', id)` wherever topics or sections are shown, and answer "not found" when it fails.
 - Topics and posts have a `state`: `shown`, `waiting` or `hidden`. Load them through `src/forum/access.ts` or the queries with a `Reader`, and count only what is shown. Everything a moderator does goes in the log (`src/moderation/queries.ts`).
 - Forms for writing come from `createWriting` in `src/forum/writing.tsx`. Turn posts into HTML with `renderBodies`, and tell members about things through `src/members/notices.ts`, which checks who may see the section.
-- Text people read goes through `t()` or `tn()`, with the English text as the key.
+- Text people read goes through `t()` or `tn()`, with the English text as the key. Each needs a translation in every file in `languages/` (a test checks; `npm run languages nb` shows what is missing). Call them while making a page, never when a module loads, and use `inLanguage` for text that someone else gets or that is stored. See docs/LANGUAGES.md.
+- `src/rest/` is the API for other programs, documented in docs/API.md. It uses the same checks as the pages.
 - Reading and writing must work without JavaScript. `public/write.js` only adds to buttons that work without it. The layout editor and previews in `public/*.js` do need it, and their text goes in `src/admin/texts.ts`. The Content-Security-Policy forbids inline styles and scripts.
 - `src/editor/` is the visual editor. It runs in the browser and is bundled into `public/editor.js` by `npm run build:editor`, which isn't in git. Anything Markdown can do in a post must survive `toDoc` and `toMarkdown` (test/editor.test.ts). Its text goes in `src/forum/texts.ts`.
 - Lists of sections and topics come from `sectionList` and `topicList` in `src/forum/parts.tsx`, which know all the styles. Use them instead of a list of your own.

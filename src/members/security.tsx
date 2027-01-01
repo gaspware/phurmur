@@ -1,5 +1,6 @@
 import { encodeQR } from 'qr'
 import { hashToken, checkPassword } from '../core/crypto.ts'
+import type { Forum } from '../core/forum.ts'
 import { t, tn } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { ALGORITHMS, bytes, checkAnswer, readClient, readNew, rpId } from '../core/passkey.ts'
@@ -13,7 +14,19 @@ import { newCodes, removeWay, setApp, takeCode, twoStepOf } from './two-step.ts'
 
 /** How long after showing who you are you can change how the account is protected. */
 const PROVED_FOR = 15 * 60_000
+export const proved = (c: C) => c.var.who.user!.provedAt.getTime() > Date.now() - PROVED_FOR
+const afterProof = (next: string | undefined) => (next === '/account/keys' ? next : '/account/two-step')
 type Question = { what: 'sign-in' | 'second' | 'prove' | 'add'; userId: string | null; next?: string }
+
+/** So that someone who didn't do it themselves finds out. */
+export async function tellChange(forum: Forum, email: string, what: string, path = '/account/two-step') {
+  if (!mailReady(forum.settings.all)) return
+  const { name } = forum.settings.all
+  await forum.mail({
+    to: email, subject: t('The protection of your account at {name} changed', { name }),
+    text: `${what}\n\n${t('If it wasn’t you, sign in, change your password and look here: {url}', { url: forum.config.origin + path })}`,
+  })
+}
 
 /** A button that public/passkey.js shows where the browser knows passkeys. */
 export const PasskeyButton = ({ what, label, next, named }: { what: Question['what']; label: string; next?: string; named?: boolean }) => (
@@ -82,7 +95,6 @@ export function securityRoutes(app: App, web: Web) {
 
   // Showing once more who you are
 
-  const proved = (c: C) => c.var.who.user!.provedAt.getTime() > Date.now() - PROVED_FOR
   const markProved = (c: C) => sql`UPDATE sessions SET proved_at = now() WHERE token_hash = ${hashToken(web.cookie.get(c, 'session')!)}`
   const provePage = async (c: C, problem?: string) => {
     const user = c.var.who.user!
@@ -92,7 +104,7 @@ export function securityRoutes(app: App, web: Web) {
         <h1>{t('Is it you?')}</h1>
         <p>{t('This changes how your account is protected, so show once more who you are.')}</p>
         <Problem text={problem} />
-        {ways.passkeys.length > 0 && <PasskeyButton what="prove" label={t('Use a passkey')} />}
+        {ways.passkeys.length > 0 && <PasskeyButton what="prove" label={t('Use a passkey')} next={afterProof(c.req.query('next'))} />}
         {user.twoStep || (user.hasPassword && passwordsOn(forum)) ? (
           <form method="post" class="stack">
             {user.twoStep ? <CodeField recovery /> : <Field name="password" label={t('Password')} type="password" required maxlength={200} autocomplete="current-password" />}
@@ -115,20 +127,12 @@ export function securityRoutes(app: App, web: Web) {
     if (!ok) return provePage(c, user.twoStep ? t('That code is wrong or has been used. Wait for the next one.') : t('The password is wrong.'))
     web.limits.signIn.clear(`second ${user.id}`)
     await markProved(c)
-    return c.redirect('/account/two-step', 303)
+    return c.redirect(afterProof(c.req.query('next')), 303)
   })
 
   // Under Account
 
-  /** So that someone who didn't do it themselves finds out. */
-  const tell = async (email: string, what: string) => {
-    if (!mailReady(forum.settings.all)) return
-    const { name } = forum.settings.all
-    await forum.mail({
-      to: email, subject: t('The protection of your account at {name} changed', { name }),
-      text: `${what}\n\n${t('If it wasn’t you, sign in, change your password and look here: {url}', { url: `${config.origin}/account/two-step` })}`,
-    })
-  }
+  const tell = (email: string, what: string) => tellChange(forum, email, what)
   const Small = ({ action, label, name, value }: { action: string; label: string; name?: string; value?: string }) => (
     <form method="post" action={`/account/two-step/${action}`}>{name && <input type="hidden" name={name} value={value} />}<button class="link">{label}</button></form>
   )
@@ -301,7 +305,7 @@ export function securityRoutes(app: App, web: Web) {
       await sql`UPDATE passkeys SET counter = ${counter}, used_at = now() WHERE id = ${known.id}`
       if (what === 'prove') {
         await markProved(c)
-        return c.json({ next: '/account/two-step' })
+        return c.json({ next: afterProof(question.next) })
       }
       if (what === 'second') return c.json({ next: (await finish(c)) ?? '/sign-in' })
       // Having the device and unlocking it are two steps already, so there is no second one.
