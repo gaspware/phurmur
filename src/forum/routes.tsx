@@ -1,17 +1,17 @@
 import { raw } from 'hono/html'
 import { everyBlock } from '../blocks/layout.ts'
 import { t, tn } from '../core/i18n.ts'
-import { renderMarkdown } from '../core/markdown.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
-import { Author, Field, Pager, Problem, Time } from '../web/parts.tsx'
+import { Author, Avatar, Pager, Time } from '../web/parts.tsx'
 import { findPage } from './pages.ts'
-import { readerOf, visibleSection, visibleSections, visibleTopic } from './access.ts'
-import { checkPost } from '../moderation/check.ts'
+import { type Found, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
 import { PostTools, StateTag, TopicTools } from '../moderation/parts.tsx'
-import { Crumbs, SectionList } from './parts.tsx'
+import { dropDraft } from './drafts.ts'
+import { Crumbs, New, SectionList } from './parts.tsx'
 import * as q from './queries.ts'
-
-const MAX_BODY = 20_000
+import { firstUnread, follows, markRead, setFollow, unreadOf, unreadSections } from './reading.ts'
+import { renderBodies } from './render.ts'
+import { createWriting, mayReply, WriterTools, writingRoutes, type Written } from './writing.tsx'
 
 export function forumRoutes(app: App, web: Web) {
   const { forum } = web
@@ -21,18 +21,19 @@ export function forumRoutes(app: App, web: Web) {
     const parent = section.parentId ? await visibleSection(forum, c, { id: section.parentId }) : null
     return parent ? [parent] : []
   }
-  const BodyField = ({ label, value }: { label: string; value?: string }) => (
-    <Field name="body" label={label} value={value} rows={8} required maxlength={MAX_BODY} help={t('You can use Markdown: **bold**, `code`, > quote, and lists.')} />
-  )
+  app.get('/', (c) => web.page(c, null, null, 200, { page: 'home', feed: '/feed.xml' }))
 
-  app.get('/', (c) => web.page(c, null, null, 200, { page: 'home' }))
+  const writing = createWriting(web)
+  const { mayNot, check, handle, startText, WriteForm } = writing
 
   // For front pages without the section list, so a layout can't cut people off from the forum.
   const crumbHome = () => ([...everyBlock(forum.themes.layout('home'))].some((b) => b.type === 'sections') ? '/' : '/sections')
+  writingRoutes(app, web, writing, crumbHome)
+
   app.get('/sections', async (c) => {
     const all = await visibleSections(forum, c)
     const top = all.filter((s) => !all.some((x) => x.id === s.parentId))
-    return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1><SectionList sections={top} all={all} /></>)
+    return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1><SectionList sections={top} all={all} unread={await unreadSections(sql, c.var.who.user?.id)} /></>)
   })
 
   app.get('/s/:slug', async (c) => {
@@ -41,6 +42,7 @@ export function forumRoutes(app: App, web: Web) {
     if (!section) return web.notFound(c)
     const { topics, total } = await q.listTopics(sql, section.id, page, readerOf(c, section.id))
     if (page > q.pageOf(total)) return web.notFound(c)
+    const unread = await unreadOf(sql, c.var.who.user?.id, topics.map((x) => x.id))
     const all = await visibleSections(forum, c)
     const below = all.filter((s) => s.parentId === section.id)
     return web.page(c, section.name, (
@@ -51,14 +53,14 @@ export function forumRoutes(app: App, web: Web) {
           {(!c.var.who.user || c.var.who.can('topic.create', section.id)) && <a class="button" href={`/s/${section.slug}/new`}>{t('New topic')}</a>}
         </div>
         {section.description && <p>{section.description}</p>}
-        {below.length > 0 && <SectionList sections={below} all={all} />}
+        {below.length > 0 && <SectionList sections={below} all={all} unread={await unreadSections(sql, c.var.who.user?.id)} />}
         {topics.length ? (
           <ul class="list">
             {topics.map((x) => (
-              <li>
+              <li class={unread.has(x.id) ? 'unread' : undefined}>
                 <div>
                   <h2>
-                    <a href={q.topicPath(x)}>{x.title}</a> {x.pinned && <span class="tag">{t('Pinned')}</span>} {x.locked && <span class="tag">{t('Locked')}</span>} <StateTag state={x.state} />
+                    <a href={q.topicPath(x)}>{x.title}</a> {unread.has(x.id) && <New href={`/unread/${x.id}`} />} {x.pinned && <span class="tag">{t('Pinned')}</span>} {x.locked && <span class="tag">{t('Locked')}</span>} <StateTag state={x.state} />
                   </h2>
                   <p class="meta">{t('Started by')} <Author name={x.author} /></p>
                 </div>
@@ -69,111 +71,72 @@ export function forumRoutes(app: App, web: Web) {
         ) : <p>{t('No topics yet.')}</p>}
         <Pager path={`/s/${section.slug}`} page={page} pages={q.pageOf(total)} />
       </>
-    ), 200, { page: 'section', section })
+    ), 200, { page: 'section', section, feed: `/s/${section.slug}/feed.xml` })
   })
 
-  // Writing
-
-  const mayNot = (c: C) => web.message(c, 403, t('You can’t write here'), t('Your account doesn’t have permission for this.'))
-  /** Why a post can't be saved, or why it has to wait for a moderator. */
-  const check = async (c: C, post: { sectionId: string; title: string | null; body: string }): Promise<{ problem?: string; hold?: string }> => {
-    const { user, can } = c.var.who
-    const { id } = user!
-    if (post.title !== null && (!post.title || post.title.length > 150)) return { problem: t('Give the topic a title of at most 150 characters.') }
-    if (!post.body || post.body.length > MAX_BODY) return { problem: t('Write a message of at most 20,000 characters.') }
-    if (!web.limits.post.take(id)) return { problem: t('You are posting very quickly. Wait a minute and try again.') }
-    const input = { memberId: id, ...post }
-    // Moderators don't have to approve each other.
-    const own = can('moderate', post.sectionId) ? {} : await checkPost(forum, input)
-    if (own.problem) return own
-    const theirs = await forum.ext.checkPost(input)
-    return { problem: theirs.problem, hold: can('moderate', post.sectionId) ? undefined : (own.hold ?? theirs.hold) }
-  }
-
-  const newTopicPage = (c: C, section: q.Section, v: { title?: string; body?: string } = {}, problem?: string) =>
-    web.page(c, t('New topic'), (
-      <>
-        <Crumbs home={crumbHome()} sections={[section]} />
-        <h1>{t('New topic')}</h1>
-        <Problem text={problem} />
-        <form method="post" class="stack">
-          <Field name="title" label={t('Title')} value={v.title} required maxlength={150} />
-          <BodyField label={t('Message')} value={v.body} />
-          <button>{t('Post topic')}</button>
-        </form>
-      </>
-    ), problem ? 400 : 200)
-
-  app.get('/s/:slug/new', async (c) => {
-    if (!c.var.who.user) return web.toSignIn(c)
-    const section = await visibleSection(forum, c, { slug: c.req.param('slug') })
-    if (!section) return web.notFound(c)
-    return c.var.who.can('topic.create', section.id) ? newTopicPage(c, section) : mayNot(c)
-  })
-  app.post('/s/:slug/new', async (c) => {
-    const { user, can } = c.var.who
-    const section = await visibleSection(forum, c, { slug: c.req.param('slug') })
-    if (!section) return web.notFound(c)
-    if (!user || !can('topic.create', section.id)) return mayNot(c)
-    const f = await web.form(c)
-    const v = { title: f.get('title').replace(/\s+/g, ' '), body: f.get('body') }
-    const { problem, hold } = await check(c, { sectionId: section.id, ...v })
-    if (problem) return newTopicPage(c, section, v, problem)
-    const topic = await forum.createTopic({ sectionId: section.id, authorId: user.id, hold, ...v })
-    return c.redirect(q.topicPath(topic), 303)
-  })
-
-  const mayReply = (topic: q.Topic, reader: q.Reader) => reader.moderator || (topic.state === 'shown' && !topic.locked)
-
-  type Found = NonNullable<Awaited<ReturnType<typeof visibleTopic>>>
-  const topicPage = async (c: C, { topic, section, reader }: Found, page: number, body?: string, problem?: string) => {
+  const topicPage = async (c: C, found: Found, page: number, written?: Written) => {
+    const { topic, section, reader } = found
     const { who } = c.var
     const { user, can } = who
     const pages = q.pageOf(await q.lastNumber(sql, topic.id, reader))
     if (page > pages) return web.notFound(c)
     const posts = await q.listPosts(sql, topic.id, page, reader)
+    const quoted = user && c.req.query('quote')
+    const mayWrite = !!user && mayReply(topic, reader) && can('reply.create', section.id)
+    const from = mayWrite && quoted && /^[1-9]\d{0,17}$/.test(quoted) ? await visiblePost(forum, c, quoted) : null
+    const v = !mayWrite ? null : (written ?? (await startText(c, { topicId: topic.id }, from?.topic.id === topic.id ? from : null)))
+    const [first, following] = user ? await Promise.all([firstUnread(sql, user.id, topic.id, reader), follows(sql, user.id, topic.id)]) : [null, false]
+    if (user && posts.length) await markRead(sql, user.id, topic.id, posts.at(-1)!.number)
     const sections = reader.moderator ? (await visibleSections(forum, c)).filter((s) => can('topic.create', s.id)) : []
     const context = web.slotContext(c, topic)
     const [headers, actions, footers, bodies] = await Promise.all([
       forum.ext.slot('topic.header', [topic], context),
       forum.ext.slot('post.actions', posts, context),
       forum.ext.slot('post.footer', posts, context),
-      Promise.all(posts.map((p) => forum.ext.postHtml(renderMarkdown(p.body), p))),
+      renderBodies(sql, posts.map((p) => p.body)).then((all) => Promise.all(all.map((body, i) => forum.ext.postHtml(body, posts[i]!)))),
     ])
     return web.page(c, topic.title, (
       <>
         <Crumbs home={crumbHome()} sections={[...(await parentOf(c, section)), section]} />
         <h1>{topic.title}</h1>
         {(topic.pinned || topic.locked) && <p>{topic.pinned && <span class="tag">{t('Pinned')}</span>} {topic.locked && <span class="tag">{t('Locked')}</span>}</p>}
+        {user && (
+          <form method="post" action={`/t/${topic.id}/follow`} class="follow">
+            <button class="link" name="follow" value={following ? 'no' : 'yes'}>{following ? t('Stop following') : t('Follow this topic')}</button>
+          </form>
+        )}
         {reader.moderator && <TopicTools topic={topic} sections={sections} />}
         {headers[0]!.length > 0 && <div class="notes">{headers[0]}</div>}
         {posts.map((p, i) => (
+          <>
+          {first !== null && first > 1 && p.number === first && <p class="since">{t('New since your last visit')}</p>}
           <article class="post" id={`post-${p.number}`}>
             <header>
-              <Author name={p.author} />
+              <span class="by"><Avatar name={p.author} src={p.avatar} /><Author name={p.author} /></span>
               <span class="tools">
                 {topic.state === 'shown' && p.state === 'shown' && actions[i]}
+                <WriterTools found={{ ...found, post: p }} who={who} page={page} />
                 <PostTools post={p} topic={topic} who={who} moderator={reader.moderator} />
                 <a class="meta" href={`/posts/${p.id}`}><Time at={p.createdAt} /></a>
               </span>
             </header>
             <div class="body">{raw(bodies[i]!)}</div>
+            {p.editedAt && (
+              <p class="meta under">
+                {t('Edited')} <Time at={p.editedAt} /> {reader.moderator && <a href={`/posts/${p.id}/history`}>{t('Earlier versions')}</a>}
+              </p>
+            )}
             {footers[i]!.length > 0 && <div class="under">{footers[i]}</div>}
           </article>
+          </>
         ))}
         {!posts.length && <p>{t('The posts on this page were hidden by a moderator.')}</p>}
         <Pager path={q.topicPath(topic)} page={page} pages={pages} />
         {topic.locked && <p>{t('This topic is locked, so it takes no more replies.')}</p>}
         {!mayReply(topic, reader) ? null : !user ? <p><a href={`/sign-in?next=${encodeURIComponent(q.topicPath(topic))}`}>{t('Sign in')}</a> {t('to reply.')}</p>
-          : can('reply.create', section.id) && (
-            <form method="post" action={`/t/${topic.id}/reply`} class="stack" id="reply">
-              <Problem text={problem} />
-              <BodyField label={t('Your reply')} value={body} />
-              <button>{t('Post reply')}</button>
-            </form>
-          )}
+          : v && <WriteForm c={c} v={v} id="reply" action={`/t/${topic.id}/reply`} label={t('Your reply')} button={t('Post reply')} place={{ topicId: topic.id }} />}
       </>
-    ), problem ? 400 : 200, { page: 'topic', topic, section })
+    ), written?.problem ? 400 : 200, { page: 'topic', topic, section })
   }
 
   app.get(`/t/:id${ID}/:slug?`, async (c) => {
@@ -194,11 +157,25 @@ export function forumRoutes(app: App, web: Web) {
     if (!found) return web.notFound(c)
     const { topic, section, reader } = found
     if (!user || !can('reply.create', section.id) || !mayReply(topic, reader)) return mayNot(c)
-    const body = (await web.form(c)).get('body')
-    const { problem, hold } = await check(c, { sectionId: section.id, title: null, body })
-    if (problem) return topicPage(c, found, q.pageOf(await q.lastNumber(sql, topic.id, reader)), body, problem)
-    const post = await forum.createReply({ topicId: topic.id, authorId: user.id, body, hold })
+    const f = await web.form(c)
+    const body = f.get('body')
+    const place = { topicId: topic.id }
+    const again = async (v: Written) => topicPage(c, found, q.pageOf(await q.lastNumber(sql, topic.id, reader)), v)
+    const other = await handle(c, f, { body }, place)
+    if (other) return again(other)
+    const { problem, hold } = await check(c, { sectionId: section.id, title: null, body, postId: null })
+    if (problem) return again({ body, problem })
+    const post = await forum.createReply({ ...place, authorId: user.id, body, hold })
+    await dropDraft(sql, user.id, place)
     return post ? c.redirect(q.postPath(topic, post.number), 303) : web.notFound(c)
+  })
+
+  app.post(`/t/:id${ID}/follow`, async (c) => {
+    const { user } = c.var.who
+    const found = user && (await visibleTopic(forum, c, c.req.param('id')))
+    if (!user || !found) return web.notFound(c)
+    await setFollow(sql, user.id, found.topic.id, (await web.form(c)).get('follow') === 'yes')
+    return c.redirect(q.topicPath(found.topic), 303)
   })
 
   // The admin's own pages

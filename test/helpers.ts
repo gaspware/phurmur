@@ -75,9 +75,10 @@ export async function testForum({ setUp = true } = {}) {
     return {
       get: (path: string) => send(path),
       post,
-      upload: (path: string, file: Uint8Array, name = 'extension.zip') => {
+      upload: (path: string, file: Uint8Array, name = 'extension.zip', field = 'file', more: Record<string, string> = {}) => {
         const body = new FormData()
-        body.set('file', new File([file as Uint8Array<ArrayBuffer>], name))
+        for (const [key, value] of Object.entries(more)) body.set(key, value)
+        body.set(field, new File([file as Uint8Array<ArrayBuffer>], name))
         return send(path, { method: 'POST', body })
       },
       signIn: (name: string) => post('/sign-in', { name, password: PASSWORD }),
@@ -102,7 +103,7 @@ export async function testForum({ setUp = true } = {}) {
   return {
     forum, sql, visitor, member, admin, errors,
     /** The messages waiting to be sent, oldest first. */
-    outbox: async () => (await sql<{ data: { to: string; subject: string; text: string } }[]>`
+    outbox: async () => (await sql<{ data: { to: string; subject: string; text: string; unsubscribe?: string } }[]>`
       SELECT data FROM jobs WHERE name = 'mail' ORDER BY id`).map((r) => r.data),
     close: async () => {
       await new Promise((resolve) => {

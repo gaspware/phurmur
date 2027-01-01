@@ -4,7 +4,7 @@ import type { Post, State, Topic } from '../forum/queries.ts'
 
 export type Action =
   | 'approve' | 'hide' | 'show' | 'delete' | 'pin' | 'unpin' | 'lock' | 'unlock' | 'move' | 'merge' | 'dismiss'
-  | 'warn' | 'suspend' | 'unsuspend'
+  | 'edit' | 'withdraw' | 'warn' | 'suspend' | 'unsuspend'
 type Entry = {
   actorId: string; action: Action; subject: string; detail?: string
   sectionId?: string | null; topicId?: string | null; postId?: string | null; userId?: string | null
@@ -36,7 +36,7 @@ export const setFlag = (sql: Sql, actorId: string, topic: Topic, flag: 'pinned' 
  * Shows or hides a post, or its whole topic when it is the first one.
  * True when it had been waiting and everyone sees it for the first time.
  */
-export const setState = (sql: Sql, actorId: string, topic: Topic, post: Post, state: State, detail = ''): Promise<boolean> => sql.begin(async (tx) => {
+export const setState = (sql: Sql, actorId: string, topic: Topic, post: Post, state: State, as?: Action): Promise<boolean> => sql.begin(async (tx) => {
   const table = post.number === 1 ? 'topics' : 'posts'
   const id = post.number === 1 ? topic.id : post.id
   // Locked first, so two moderators can't both be the one who approved it.
@@ -45,8 +45,8 @@ export const setState = (sql: Sql, actorId: string, topic: Topic, post: Post, st
   await tx`UPDATE ${tx(table)} SET state = ${state} ${state === 'shown' ? tx`, hold_reason = NULL` : tx``} WHERE id = ${id}`
   if (table === 'posts') await recount(tx, [topic.id])
   if (state === 'hidden') await closeReports(tx, [post.id])
-  const action = state === 'hidden' ? 'hide' : old.state === 'waiting' ? 'approve' : 'show'
-  await log(tx, { actorId, action, subject: topic.title, detail, sectionId: topic.sectionId, topicId: topic.id, postId: post.id, userId: post.authorId })
+  const action = as ?? (state === 'hidden' ? 'hide' : old.state === 'waiting' ? 'approve' : 'show')
+  await log(tx, { actorId, action, subject: topic.title, sectionId: topic.sectionId, topicId: topic.id, postId: post.id, userId: post.authorId })
   return state === 'shown' && old.hold !== null
 })
 
@@ -78,6 +78,11 @@ export const mergeTopics = (sql: Sql, actorId: string, from: Topic, into: Topic)
     WHERE o.id = p.id`
   await tx`UPDATE posts SET number = number - 1000000000 WHERE topic_id = ${into.id}`
   await tx`UPDATE merged_topics SET topic_id = ${into.id} WHERE topic_id = ${from.id}`
+  await tx`INSERT INTO follows (user_id, topic_id) SELECT user_id, ${into.id} FROM follows WHERE topic_id = ${from.id} ON CONFLICT DO NOTHING`
+  await tx`UPDATE drafts d SET topic_id = ${into.id} WHERE topic_id = ${from.id}
+    AND NOT EXISTS (SELECT 1 FROM drafts WHERE user_id = d.user_id AND topic_id = ${into.id})`
+  await tx`UPDATE notifications n SET topic_id = ${into.id} WHERE topic_id = ${from.id}
+    AND NOT (kind = 'reply' AND seen_at IS NULL AND EXISTS (SELECT 1 FROM notifications WHERE kind = 'reply' AND seen_at IS NULL AND user_id = n.user_id AND topic_id = ${into.id}))`
   await tx`DELETE FROM topics WHERE id = ${from.id}`
   await tx`INSERT INTO merged_topics (id, topic_id) VALUES (${from.id}, ${into.id})`
   await tx`UPDATE topics t SET author_id = p.author_id, created_at = p.created_at, last_number = (SELECT max(number) FROM posts WHERE topic_id = t.id)
@@ -153,11 +158,12 @@ export async function suspensionOf(db: Db, userId: string): Promise<Date | null>
 
 /** Warns a member, and suspends them when until is set. Hides what they wrote in the given sections. */
 export const warn = (
-  sql: Sql, actorId: string, member: Member, { reason, until, hideIn }: { reason: string; until: Date | null; hideIn: string[] },
+  sql: Sql, actorId: string, member: Member, { reason, until, hideIn, picture }: { reason: string; until: Date | null; hideIn: string[]; picture?: boolean },
 ) => sql.begin(async (tx) => {
   await tx`INSERT INTO warnings (user_id, reason) VALUES (${member.id}, ${reason})`
   if (until) await tx`UPDATE users SET suspended_until = ${until}, suspended_reason = ${reason} WHERE id = ${member.id}`
   await log(tx, { actorId, action: until ? 'suspend' : 'warn', subject: member.username, detail: reason, userId: member.id })
+  if (picture) await tx`UPDATE users SET avatar = NULL WHERE id = ${member.id}`
   if (!hideIn.length) return
   const topics = await tx<{ id: string; title: string; sectionId: string }[]>`
     UPDATE topics SET state = 'hidden' WHERE author_id = ${member.id} AND state <> 'hidden' AND section_id = ANY (${hideIn}::bigint[])

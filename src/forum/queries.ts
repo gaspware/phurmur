@@ -1,3 +1,4 @@
+import { keepUploads } from '../core/uploads.ts'
 import type { Db, Sql } from '../db/client.ts'
 
 export const PAGE_SIZE = 20
@@ -17,7 +18,9 @@ export type Topic = {
 export type Post = {
   id: string; topicId: string; number: number
   authorId: string | null; author: string | null
-  body: string; createdAt: Date; state: State
+  /** The address of the author's picture. */
+  avatar: string | null
+  body: string; createdAt: Date; editedAt: Date | null; state: State
 }
 /** Who is reading, as far as it decides what they see inside a section. */
 export type Reader = { id: string | null; moderator: boolean }
@@ -34,14 +37,14 @@ export const postPath = (t: { id: string; title: string }, number: number) => {
 }
 
 const sectionColumns = (db: Db) => db`s.id, s.parent_id AS "parentId", s.slug, s.name, s.description, s.position`
-const topicColumns = (db: Db) => db`t.id, t.section_id AS "sectionId", t.title, t.author_id AS "authorId",
+export const topicColumns = (db: Db) => db`t.id, t.section_id AS "sectionId", t.title, t.author_id AS "authorId",
   u.username AS author, t.created_at AS "createdAt", t.last_post_at AS "lastPostAt", t.reply_count AS "replyCount",
   t.state, t.pinned, t.locked`
-const postColumns = (db: Db) => db`p.id, p.topic_id AS "topicId", p.number, p.author_id AS "authorId",
-  u.username AS author, p.body, p.created_at AS "createdAt", p.state`
+export const postColumns = (db: Db) => db`p.id, p.topic_id AS "topicId", p.number, p.author_id AS "authorId",
+  u.username AS author, '/uploads/' || u.avatar AS avatar, p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt", p.state`
 
 /** What a reader may see of topics (t) or posts (p). */
-const readable = (db: Db, table: 't' | 'p', { id, moderator }: Reader) => (moderator ? db`true`
+export const readable = (db: Db, table: 't' | 'p', { id, moderator }: Reader) => (moderator ? db`true`
   : id ? db`(${db(table)}.state = 'shown' OR (${db(table)}.state = 'waiting' AND ${db(table)}.author_id = ${id}))`
   : db`${db(table)}.state = 'shown'`)
 
@@ -122,6 +125,32 @@ export async function findFirstPost(db: Db, topicId: string) {
   return row ?? null
 }
 
+const autoFollow = (db: Db, userId: string | null, topicId: string) => db`
+  INSERT INTO follows (user_id, topic_id) SELECT id, ${topicId} FROM users WHERE id = ${userId} AND auto_follow ON CONFLICT DO NOTHING`
+
+/** Changes a post, and the title when it is a topic's first one. Keeps what it said before. */
+export const editPost = (sql: Sql, editorId: string, post: Post, next: { title: string | null; body: string }): Promise<boolean> => sql.begin(async (tx) => {
+  // Locked, so two edits at once each keep the version they replace.
+  const [old] = await tx<{ body: string; title: string }[]>`
+    SELECT p.body, t.title FROM posts p JOIN topics t ON t.id = p.topic_id WHERE p.id = ${post.id} FOR UPDATE`
+  const title = post.number === 1 ? next.title : null
+  if (!old || (old.body === next.body && (title === null || old.title === title))) return false
+  await tx`INSERT INTO post_edits (post_id, editor_id, title, body) VALUES (${post.id}, ${editorId}, ${title === null ? null : old.title}, ${old.body})`
+  if (title !== null && title !== old.title) await tx`UPDATE topics SET title = ${title} WHERE id = ${post.topicId}`
+  await tx`UPDATE posts SET body = ${next.body}, edited_at = now() WHERE id = ${post.id}`
+  await keepUploads(tx, post.id, next.body)
+  return true
+})
+
+export type Edit = { at: Date; editor: string | null; title: string | null; body: string }
+/** What a post said before each edit, newest first. */
+export const listEdits = (db: Db, postId: string) => db<Edit[]>`
+  SELECT e.at, u.username AS editor, e.title, e.body FROM post_edits e LEFT JOIN users u ON u.id = e.editor_id
+  WHERE e.post_id = ${postId} ORDER BY e.id DESC`
+
+export const firstPosts = (db: Db, topicIds: string[]) => db<Post[]>`
+  SELECT ${postColumns(db)} FROM posts p LEFT JOIN users u ON u.id = p.author_id WHERE p.topic_id = ANY (${topicIds}::bigint[]) AND p.number = 1`
+
 /** With a hold, the post waits for a moderator. The text says why. */
 type NewPost = { authorId: string | null; body: string; hold?: string | null }
 
@@ -129,7 +158,9 @@ export async function createTopic(sql: Sql, { hold, ...input }: NewPost & { sect
   const id = await sql.begin(async (tx) => {
     const [topic] = await tx<{ id: string }[]>`INSERT INTO topics (section_id, author_id, title, state, hold_reason)
       VALUES (${input.sectionId}, ${input.authorId}, ${input.title}, ${hold ? 'waiting' : 'shown'}, ${hold ?? null}) RETURNING id`
-    await tx`INSERT INTO posts (topic_id, number, author_id, body) VALUES (${topic!.id}, 1, ${input.authorId}, ${input.body})`
+    const [post] = await tx<{ id: string }[]>`INSERT INTO posts (topic_id, number, author_id, body) VALUES (${topic!.id}, 1, ${input.authorId}, ${input.body}) RETURNING id`
+    await keepUploads(tx, post!.id, input.body)
+    await autoFollow(tx, input.authorId, topic!.id)
     return topic!.id
   })
   return (await findTopic(sql, id))!
@@ -145,6 +176,8 @@ export async function createReply(sql: Sql, { hold, ...input }: NewPost & { topi
     if (!topic) return null
     const [post] = await tx<{ id: string }[]>`INSERT INTO posts (topic_id, number, author_id, body, state, hold_reason)
       VALUES (${input.topicId}, ${topic.number}, ${input.authorId}, ${input.body}, ${hold ? 'waiting' : 'shown'}, ${hold ?? null}) RETURNING id`
+    await keepUploads(tx, post!.id, input.body)
+    await autoFollow(tx, input.authorId, input.topicId)
     return post!.id
   })
   return id ? findPost(sql, id) : null

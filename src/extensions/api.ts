@@ -7,7 +7,11 @@ import type { Post, Section, Topic } from '../forum/queries.ts'
 export const API_VERSION = 1
 
 export type { Post, Section, Topic }
-export type Member = { id: string; username: string; createdAt: Date }
+export type Member = {
+  id: string; username: string; createdAt: Date
+  /** The address of the member's picture. */
+  avatar: string | null
+}
 type Awaitable<T> = T | Promise<T>
 /** The result of html`...`, or text that will be escaped. False, null and undefined show nothing. */
 export type Html = ReturnType<typeof html> | string | false | null | undefined
@@ -18,6 +22,8 @@ export type CheckResult = string | { hold: string } | null | undefined | void
 export type Events = {
   'topic.created': { topic: Topic; post: Post }
   'reply.created': { topic: Topic; post: Post }
+  /** Someone changed the text or the title. */
+  'post.edited': { topic: Topic; post: Post }
   'member.joined': { member: Member }
 }
 
@@ -94,8 +100,8 @@ export type ExtensionApi = {
   markdown: (text: string) => Html
   /** Changes the finished HTML of a post. The result is not cleaned, so escape what you add. */
   postHtml: (change: (html: string, post: Post) => Awaitable<string>) => void
-  /** Looks at a new topic or reply before it is saved. Return a message to refuse it, or { hold } to let a moderator decide. */
-  checkPost: (check: (post: { memberId: string; sectionId: string; title: string | null; body: string }) => Awaitable<CheckResult>) => void
+  /** Looks at a topic or reply before it is saved. postId is null for a new one, and set for an edit. Return a message to refuse it, or { hold } to let a moderator decide. */
+  checkPost: (check: (post: { memberId: string; sectionId: string; title: string | null; body: string; postId: string | null }) => Awaitable<CheckResult>) => void
   permission: (def: { id: string; label: string; scope?: 'forum' | 'section'; defaults?: ('guests' | 'members' | 'moderators')[] }) => void
 
   /** Needs "pages". Addresses are /x/<extension id>/<path>, and :name matches one part. */
@@ -121,6 +127,8 @@ export type ExtensionApi = {
     /** Needs "mail". Sends in the background, without showing the address to the extension. */
     mail: (id: string, message: { subject: string; text: string }) => Promise<void>
   }
+  /** Needs "notifications". Shows a line under the member's notifications, which leads to a path on this forum. */
+  notify: (memberId: string, message: { text: string; path: string }) => Promise<void>
 
   /** Needs "database". Queries run in the extension's own schema; Phurmur's tables are in "public". */
   readonly sql: Sql

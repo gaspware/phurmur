@@ -2,7 +2,9 @@ import { t, tn } from '../core/i18n.ts'
 import { Time } from '../web/parts.tsx'
 import type { Section, SectionSummary } from './queries.ts'
 
-export const SectionList = ({ sections, all }: { sections: SectionSummary[]; all: SectionSummary[] }) => (
+export const New = ({ href }: { href?: string }) => (href ? <a class="tag new" href={href}>{t('New')}</a> : <span class="tag new">{t('New')}</span>)
+
+export const SectionList = ({ sections, all, unread }: { sections: SectionSummary[]; all: SectionSummary[]; unread: Set<string> }) => (
   <ul class="list">
     {sections.map((s) => {
       const below = all.filter((x) => x.parentId === s.id)
@@ -12,7 +14,7 @@ export const SectionList = ({ sections, all }: { sections: SectionSummary[]; all
       return (
         <li>
           <div>
-            <h2><a href={`/s/${s.slug}`}>{s.name}</a></h2>
+            <h2><a href={`/s/${s.slug}`}>{s.name}</a> {both.some((x) => unread.has(x.id)) && <New />}</h2>
             {s.description && <p>{s.description}</p>}
             {below.length > 0 && <p class="below">{below.map((x) => <a href={`/s/${x.slug}`}>{x.name}</a>)}</p>}
           </div>

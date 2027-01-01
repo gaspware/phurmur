@@ -7,6 +7,7 @@ export const capabilities = {
   jobs: 'Work in the background',
   http: 'Contact other services',
   mail: 'Send email to members',
+  notifications: 'Send notifications inside the forum',
 } as const
 export type Capability = keyof typeof capabilities
 

@@ -1,12 +1,15 @@
 import { createTransport } from 'nodemailer'
 import type { Settings } from './settings.ts'
 
-export type Mail = { to: string; subject: string; text: string }
+export type Mail = { to: string; subject: string; text: string
+  /** Where the reader, or their mail program, stops messages of this kind. */
+  unsubscribe?: string
+}
 
 export const mailReady = (s: Settings) => !!(s.smtpHost && s.mailFrom)
 
 /** Sends one message now. Use the "mail" job unless someone is waiting for the answer. */
-export async function sendMail(s: Settings, mail: Mail): Promise<void> {
+export async function sendMail(s: Settings, { unsubscribe, ...mail }: Mail): Promise<void> {
   if (!mailReady(s)) throw new Error('Email sending is not set up')
   const transport = createTransport({
     host: s.smtpHost,
@@ -20,7 +23,9 @@ export async function sendMail(s: Settings, mail: Mail): Promise<void> {
     socketTimeout: 30_000,
   })
   try {
-    await transport.sendMail({ from: { name: s.name, address: s.mailFrom }, ...mail })
+    await transport.sendMail({ from: { name: s.name, address: s.mailFrom }, ...mail,
+      ...(unsubscribe && { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
+    })
   } finally {
     transport.close()
   }

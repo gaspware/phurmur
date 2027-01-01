@@ -2,7 +2,7 @@
 
 A self-hosted community platform: forum, members, groups and permissions, with extensions, themes and a layout editor. It needs a server with Docker and brings its own PostgreSQL database. Pages work without JavaScript.
 
-**Early development.** Editing posts, search, notifications and a backup tool are still missing, so don't open it to the public yet. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
+**Early development.** A backup tool, a setup guide and a security review are still missing, so don't open it to the public yet. [docs/PLAN.md](docs/PLAN.md) shows what is done and what comes next.
 
 ## Install
 
@@ -21,7 +21,7 @@ The log shows an address and a setup code. Open the address, enter the code and 
 | `SAFE_MODE` | `true` starts without extensions, and always allows signing in with a password. |
 | `DATABASE_URL`, `PORT`, `DATA_DIR` | Set by `compose.yaml` and the image. |
 
-The database is updated when Phurmur starts. Before you upgrade, back up both the database and the `data` volume. The volume holds images, themes, extensions and the key for stored passwords, so one is incomplete without the other.
+The database is updated when Phurmur starts. Before you upgrade, back up both the database and the `data` volume. The volume holds images, uploads, themes, extensions and the key for stored passwords, so one is incomplete without the other.
 
 Run one copy at a time. Some limits and settings are kept in memory.
 
@@ -36,7 +36,16 @@ Install them as zip files under Admin → Extensions. To write one, read [docs/E
 - **Admin → Pages**: your own pages made of blocks, such as rules.
 - **Admin → Themes**: install a theme, or save your design as one. [docs/THEMES.md](docs/THEMES.md) has the format.
 
-Only the layout editor and the previews need JavaScript.
+Only the layout editor and the previews need JavaScript. Where it is on, it also saves drafts by itself and takes pasted images.
+
+## Members
+
+- Write with Markdown, quotes, @mentions, images, a preview and drafts. Edit or delete your own posts.
+- Follow topics and get notifications in the forum and, once email is set up, by email. Each message has a link that stops them.
+- **Unread** lists topics with something new. **Search** finds words, phrases and members.
+- Feeds are at `/feed.xml` and `/s/<section>/feed.xml`, with what visitors can see.
+
+Who may add images is set under **Admin → Groups**.
 
 ## Moderation
 

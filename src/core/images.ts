@@ -9,7 +9,7 @@ export const imageFile = /^[0-9a-f]{32}\.(png|jpg|gif|webp|svg)$/
 
 const text = (data: Uint8Array, from: number, to: number) => Buffer.from(data.subarray(from, to)).toString('latin1')
 /** Goes by the contents, because a name can say anything. */
-function kindOf(data: Uint8Array): string | null {
+export function kindOf(data: Uint8Array): string | null {
   if (text(data, 0, 8) === '\x89PNG\r\n\x1a\n') return 'png'
   if (text(data, 0, 3) === '\xff\xd8\xff') return 'jpg'
   if (/^GIF8[79]a$/.test(text(data, 0, 6))) return 'gif'

@@ -9,6 +9,7 @@ export const validEmail = (email: string) => email.length <= 254 && /^[^\s@<>"]+
 export const validPassword = (password: string) => password.length >= 12 && password.length <= 200
 
 export type SessionUser = Member & { email: string; hasPassword: boolean; showOnline: boolean; groups: string[]; seenAt: Date
+  emailAbout: 'all' | 'mentions' | 'none'; autoFollow: boolean
   /** Null when not suspended. */
   suspended: { until: Date; reason: string } | null
   /** Warnings the member hasn't said they have read. */
@@ -18,7 +19,7 @@ export type Account = Member & { email: string; confirmed: boolean; passwordHash
 
 export async function findMember(db: Db, by: { id: string } | { username: string }): Promise<Member | null> {
   const [row] = await db<Member[]>`
-    SELECT id, username, created_at AS "createdAt" FROM users
+    SELECT id, username, created_at AS "createdAt", '/uploads/' || avatar AS avatar FROM users
     WHERE email_confirmed_at IS NOT NULL AND ${'id' in by ? db`id = ${by.id}` : db`lower(username) = lower(${by.username})`}`
   return row ?? null
 }
@@ -30,7 +31,7 @@ export async function findAccount(db: Db, by: { id: string } | { email: string }
     // A username can't contain @, so only one of the two can match.
     : db`lower(username) = lower(${by.name}) OR lower(email) = lower(${by.name})`
   const [row] = await db<Account[]>`
-    SELECT id, username, created_at AS "createdAt", email, email_confirmed_at IS NOT NULL AS confirmed,
+    SELECT id, username, created_at AS "createdAt", '/uploads/' || avatar AS avatar, email, email_confirmed_at IS NOT NULL AS confirmed,
       password_hash AS "passwordHash"
     FROM users WHERE ${where} LIMIT 1`
   return row ?? null
@@ -72,8 +73,8 @@ export async function createSession(db: Db, userId: string): Promise<string> {
 
 export async function findSession(db: Db, token: string): Promise<SessionUser | null> {
   const [row] = await db<(Omit<SessionUser, 'suspended'> & { until: Date | null; reason: string | null })[]>`
-    SELECT u.id, u.username, u.email, u.created_at AS "createdAt", u.password_hash IS NOT NULL AS "hasPassword",
-      u.show_online AS "showOnline", s.last_seen_at AS "seenAt",
+    SELECT u.id, u.username, u.email, u.created_at AS "createdAt", '/uploads/' || u.avatar AS avatar, u.password_hash IS NOT NULL AS "hasPassword",
+      u.show_online AS "showOnline", u.email_about AS "emailAbout", u.auto_follow AS "autoFollow", s.last_seen_at AS "seenAt",
       CASE WHEN u.suspended_until > now() THEN u.suspended_until END AS until, u.suspended_reason AS reason,
       (SELECT count(*)::int FROM warnings WHERE user_id = u.id AND seen_at IS NULL) AS warnings,
       ARRAY(SELECT group_id FROM user_groups WHERE user_id = u.id) AS groups
@@ -118,6 +119,9 @@ export async function cleanUp(sql: Sql) {
   await sql`DELETE FROM sessions WHERE expires_at < now()`
   await sql`DELETE FROM tokens WHERE expires_at < now()`
   await sql`DELETE FROM users WHERE email_confirmed_at IS NULL AND created_at < now() - interval '3 days'`
+  await sql`DELETE FROM drafts WHERE updated_at < now() - interval '90 days'`
+  await sql`DELETE FROM topic_reads WHERE read_at < now() - interval '180 days'`
+  await sql`DELETE FROM notifications WHERE created_at < now() - interval '180 days' OR seen_at < now() - interval '60 days'`
   await sql`DELETE FROM jobs WHERE run_at < now() - interval '30 days'`
   await sql`DELETE FROM log WHERE at < now() - interval '30 days'`
 }
@@ -130,7 +134,7 @@ export const memberCounts = async (db: Db) =>
   (await db<{ n: number }[]>`SELECT count(*)::int AS n FROM users WHERE email_confirmed_at IS NOT NULL`)[0]!.n
 
 export const newMembers = (db: Db, limit: number) => db<Member[]>`
-  SELECT id, username, created_at AS "createdAt" FROM users WHERE email_confirmed_at IS NOT NULL ORDER BY id DESC LIMIT ${limit}`
+  SELECT id, username, created_at AS "createdAt", '/uploads/' || avatar AS avatar FROM users WHERE email_confirmed_at IS NOT NULL ORDER BY id DESC LIMIT ${limit}`
 
 /** Members seen in the last 15 minutes. Those who hide it aren't counted either. */
 export async function onlineMembers(db: Db, limit: number): Promise<{ shown: string[]; total: number }> {

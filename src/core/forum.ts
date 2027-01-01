@@ -7,13 +7,15 @@ import { migrate } from '../db/migrate.ts'
 import { ExtensionHost } from '../extensions/host.ts'
 import * as q from '../forum/queries.ts'
 import { cleanUp, createUser, findMember } from '../members/queries.ts'
+import { Notices } from '../members/notices.ts'
 import { openVault, type Vault } from './crypto.ts'
 import { t } from './i18n.ts'
 import { Images } from './images.ts'
-import { Jobs } from './jobs.ts'
+import { Jobs, type JobHandler } from './jobs.ts'
 import { sendMail, type Mail } from './mail.ts'
 import { Permissions } from './permissions.ts'
 import { SettingsStore } from './settings.ts'
+import { Uploads } from './uploads.ts'
 import { Themes } from '../themes/store.ts'
 
 /** Everything the web pages, jobs and extensions share. One per process. */
@@ -23,6 +25,8 @@ export class Forum {
   readonly jobs: Jobs
   readonly ext: ExtensionHost
   readonly images: Images
+  readonly uploads: Uploads
+  readonly notices: Notices
   readonly themes: Themes
   readonly blocks: BlockTypes
 
@@ -31,10 +35,19 @@ export class Forum {
     this.jobs = new Jobs(sql, (source, err) => this.report(source, err))
     this.ext = new ExtensionHost(this)
     this.images = new Images(sql, join(config.dataDir, 'images'))
+    this.uploads = new Uploads(sql, join(config.dataDir, 'uploads'))
+    this.notices = new Notices(this)
     this.themes = new Themes(this)
     this.blocks = new BlockTypes(this)
-    this.jobs.handler = (name) => (name === 'mail' ? (mail: Mail) => sendMail(this.settings.all, mail) : this.ext.job(name))
-    this.jobs.schedules = () => [{ name: 'clean-up', minutes: 60, run: () => cleanUp(sql) }, ...this.ext.schedules()]
+    const own: Record<string, JobHandler> = {
+      mail: (mail: Mail) => sendMail(this.settings.all, mail),
+      notices: (data) => this.notices.mail(data),
+    }
+    this.jobs.handler = (name) => own[name] ?? this.ext.job(name)
+    this.jobs.schedules = () => [{ name: 'clean-up', minutes: 60, run: async () => {
+      await cleanUp(sql)
+      await this.uploads.cleanUp()
+    } }, ...this.ext.schedules()]
   }
 
   /** Updates the database and loads everything. Call jobs.start() when the forum should also do background work. */
@@ -72,10 +85,12 @@ export class Forum {
 
   mail = (mail: Mail) => this.jobs.add(this.sql, 'mail', mail)
 
-  /** Extensions hear about a post when everyone can see it, which may be after a moderator approved it. */
+  /** Followers and extensions hear about a post when everyone can see it, which may be after a moderator approved it. */
   async announce(topic: q.Topic, post: q.Post) {
     if (topic.state !== 'shown' || post.state !== 'shown') return
     this.ext.emit(post.number === 1 ? 'topic.created' : 'reply.created', { topic, post })
+    // Nothing that goes wrong here may look as if the post wasn't saved.
+    await this.notices.written(topic, post).catch((err) => this.report('notifications', err))
   }
 
   async createTopic(input: Parameters<typeof q.createTopic>[1]) {
@@ -90,6 +105,14 @@ export class Forum {
     const topic = post && (await q.findTopic(this.sql, post.topicId))
     if (topic) await this.announce(topic, post)
     return post
+  }
+
+  async editPost(editorId: string, old: q.Post, next: { title: string | null; body: string }) {
+    if (!(await q.editPost(this.sql, editorId, old, next))) return
+    const [topic, post] = [await q.findTopic(this.sql, old.topicId), await q.findPost(this.sql, old.id)]
+    if (!topic || !post || topic.state !== 'shown' || post.state !== 'shown') return
+    this.ext.emit('post.edited', { topic, post })
+    await this.notices.written(topic, post, old.body).catch((err) => this.report('notifications', err))
   }
 
   async memberJoined(id: string) {

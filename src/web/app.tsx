@@ -10,8 +10,10 @@ import { adminRoutes } from '../admin/routes.tsx'
 import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
 import { extensionRoutes } from '../extensions/routes.tsx'
+import { findingRoutes } from '../forum/finding.tsx'
 import { forumRoutes } from '../forum/routes.tsx'
 import { findSession, hasUsers } from '../members/queries.ts'
+import { noticeRoutes, unsubscribeRoute } from '../members/notice-routes.tsx'
 import { memberRoutes } from '../members/routes.tsx'
 import { setupRoutes } from '../members/setup.tsx'
 import { moderationRoutes } from '../moderation/routes.tsx'
@@ -56,15 +58,17 @@ export function createApp(forum: Forum, setupCode: string) {
     return c.body(data as Uint8Array<ArrayBuffer>, 200, { 'Content-Type': type, 'Cache-Control': cache })
   }
   const file = (path: string | null) => (path ? readFileAsync(path).catch(() => null) : null)
-  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js']) {
+  for (const name of ['style.css', 'admin.css', 'layout-editor.js', 'look-editor.js', 'preview.js', 'write.js']) {
     const data = new TextEncoder().encode(readFile(`public/${name}`))
     app.get(`/${name}`, (c) => send(c, name, data, 'public, max-age=86400'))
   }
   app.get('/theme.css', (c) => send(c, 'theme.css', new TextEncoder().encode(forum.themes.sheet()), 'public, max-age=300'))
   app.get('/theme-files/*', async (c) => send(c, c.req.path, await file(forum.themes.file(c.req.path)), forever))
   app.get('/images/:file', async (c) => send(c, c.req.path, await forum.images.read(c.req.param('file')), forever))
+  app.get('/uploads/:file', async (c) => send(c, c.req.path, await forum.uploads.read(c.req.param('file')), forever))
   app.get('/x-assets/*', async (c) => send(c, c.req.path, await file(forum.ext.assetFile(c.req.path)), 'public, max-age=86400'))
 
+  unsubscribeRoute(app, web)
   app.use(csrf({ origin: forum.config.origin }))
   const limit = (maxSize: number) => bodyLimit({
     maxSize,
@@ -77,7 +81,9 @@ export function createApp(forum: Forum, setupCode: string) {
   const large = limit(20 * 1024 * 1024)
   // Only the pages that take files may be sent more.
   const takesFiles = ['/admin/extensions/install', '/admin/themes/install', '/admin/images']
-  app.use((c, next) => (takesFiles.includes(c.req.path) ? large : small)(c, next))
+  // More than an image may be, so the page can say that it is too large.
+  const takesImage = /^\/(uploads|account\/avatar|s\/[^/]+\/new|t\/\d+\/reply|posts\/\d+\/edit)$/
+  app.use((c, next) => (takesFiles.includes(c.req.path) || takesImage.test(c.req.path) ? large : small)(c, next))
 
   /** What people can still send while they are suspended. */
   const mayAlways = /^\/(sign-in|sign-out|forgot|reset|confirm|account|auth)(\/|$)/
@@ -120,6 +126,8 @@ export function createApp(forum: Forum, setupCode: string) {
   setupRoutes(app, web, setupCode)
   memberRoutes(app, web)
   moderationRoutes(app, web)
+  noticeRoutes(app, web)
+  findingRoutes(app, web)
   forumRoutes(app, web)
   extensionRoutes(app, web)
   adminRoutes(app, web)

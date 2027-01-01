@@ -44,6 +44,8 @@ export function createWeb(forum: Forum) {
       mail: createLimiter(5, 60 * 60_000),
       post: createLimiter(10, 60_000),
       report: createLimiter(10, 60 * 60_000),
+      upload: createLimiter(30, 60 * 60_000),
+      search: createLimiter(30, 60_000),
     },
 
     cookie: {
@@ -53,6 +55,8 @@ export function createWeb(forum: Forum) {
       clear: (c: C, name: string) => setCookie(c, cookieName(name), '', { ...cookieOptions, maxAge: 0 }),
     },
 
+    /** The sections this person can see. */
+    viewable: (c: C) => forum.permissions.sections.filter((id) => c.var.who.can('section.view', id)),
     /** The sections this person moderates. Moderating a section they can't see gives nothing. */
     moderated: (c: C) => (c.var.who.user ? forum.permissions.sections.filter((id) => c.var.who.can('section.view', id) && c.var.who.can('moderate', id)) : []),
 
@@ -109,7 +113,7 @@ export function createWeb(forum: Forum) {
     slotContext: (c: C, topic: Topic | null = null) => (extension: string): SlotContext => {
       const { user, can } = c.var.who
       return {
-        member: user && { id: user.id, username: user.username, createdAt: user.createdAt },
+        member: user && { id: user.id, username: user.username, createdAt: user.createdAt, avatar: user.avatar },
         can: (permission, sectionId) => can(forum.ext.permissionName(extension, permission), sectionId),
         topic,
       }

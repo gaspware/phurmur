@@ -49,6 +49,7 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 | `jobs` | `phurmur.jobs` |
 | `http` | `phurmur.fetch` |
 | `mail` | `phurmur.members.mail` |
+| `notifications` | `phurmur.notify` |
 
 ## Adding to pages
 
@@ -92,12 +93,13 @@ phurmur.block({
 ## Reacting
 
 - `phurmur.on(event, run)` runs after something happened, without making the visitor wait.
-- `phurmur.checkPost(({ memberId, sectionId, title, body }) => message)` runs before a topic or reply is saved. Return a message to refuse it, or `{ hold: reason }` to let a moderator decide. Only moderators see that reason. `title` is null for a reply. What moderators write can be refused but never waits.
+- `phurmur.checkPost(({ memberId, sectionId, title, body, postId }) => message)` runs before a topic or reply is saved, also when someone edits one. Then `postId` is set, and a `hold` refuses the change, because the post is already there for everyone. Return a message to refuse it, or `{ hold: reason }` to let a moderator decide. Only moderators see that reason. `title` is null for a reply. What moderators write can be refused but never waits.
 
 | Event | Data |
 | --- | --- |
 | `topic.created` | `topic`, `post` |
 | `reply.created` | `topic`, `post` |
+| `post.edited` | `topic`, `post` |
 | `member.joined` | `member` |
 
 A topic or reply that waits for a moderator isn't there yet for extensions. Its event comes when it is approved.
@@ -113,7 +115,7 @@ A topic or reply that waits for a moderator isn't there yet for extensions. Its 
 
 Forms sent from other sites are refused for you. **Check permissions in the handler**, not only where you show the button, and check `can('section.view', topic.sectionId)` before you show or change anything in a topic.
 
-`phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
+`phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `image.upload` and `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
 
 ## Reading and writing the forum
 
@@ -125,6 +127,9 @@ A topic has `pinned` and `locked`. A moderator can move a topic to another secti
 - `phurmur.posts`: `get(id)`, `reply({ topicId, memberId, body })`
 - `phurmur.sections`: `list()`
 - `phurmur.members`: `get(id)`, and `mail(id, { subject, text })`, which doesn't show you the address
+- `phurmur.notify(memberId, { text, path })` adds a line to the member's notifications. `path` is a page on this forum, such as `phurmur.topics.url(topic)`. Only send it to members who may see that page.
+
+A member and a post have `avatar`, the address of the picture or null. A post has `editedAt`, null until it is edited.
 
 ## Its own data
 
