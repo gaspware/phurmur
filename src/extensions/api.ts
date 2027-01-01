@@ -12,6 +12,9 @@ type Awaitable<T> = T | Promise<T>
 /** The result of html`...`, or text that will be escaped. False, null and undefined show nothing. */
 export type Html = ReturnType<typeof html> | string | false | null | undefined
 
+/** A message for the member, or a reason only moderators see. */
+export type CheckResult = string | { hold: string } | null | undefined | void
+
 export type Events = {
   'topic.created': { topic: Topic; post: Post }
   'reply.created': { topic: Topic; post: Post }
@@ -91,14 +94,15 @@ export type ExtensionApi = {
   markdown: (text: string) => Html
   /** Changes the finished HTML of a post. The result is not cleaned, so escape what you add. */
   postHtml: (change: (html: string, post: Post) => Awaitable<string>) => void
-  /** Looks at a new topic or reply before it is saved. Return a message to refuse it. */
-  checkPost: (check: (post: { memberId: string; sectionId: string; title: string | null; body: string }) => Awaitable<string | void>) => void
+  /** Looks at a new topic or reply before it is saved. Return a message to refuse it, or { hold } to let a moderator decide. */
+  checkPost: (check: (post: { memberId: string; sectionId: string; title: string | null; body: string }) => Awaitable<CheckResult>) => void
   permission: (def: { id: string; label: string; scope?: 'forum' | 'section'; defaults?: ('guests' | 'members' | 'moderators')[] }) => void
 
   /** Needs "pages". Addresses are /x/<extension id>/<path>, and :name matches one part. */
   route: (method: 'GET' | 'POST', path: string, handle: (request: RouteRequest) => Awaitable<RouteResult>) => void
   url: (path: string) => string
 
+  /** Only what everyone who can see the section sees, so nothing waiting or hidden. */
   topics: {
     get: (id: string) => Promise<Topic | null>
     newest: (options?: { sectionId?: string; memberId?: string; limit?: number }) => Promise<Topic[]>

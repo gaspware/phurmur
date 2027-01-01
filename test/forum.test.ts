@@ -74,7 +74,7 @@ test('topics, replies and pages', async () => {
   const replies = await Promise.all([1, 2, 3].map((n) => bo.post(`/t/${id}/reply`, { body: `Reply ${n}` })))
   assert.deepEqual(replies.map((r) => r.location!.split('#')[1]).sort(), ['post-2', 'post-3', 'post-4'])
   await f.sql`INSERT INTO posts (topic_id, number, body) SELECT ${id}, n, 'filler' FROM generate_series(5, 20) n`
-  await f.sql`UPDATE topics SET reply_count = 19 WHERE id = ${id}`
+  await f.sql`UPDATE topics SET reply_count = 19, last_number = 20 WHERE id = ${id}`
   assert.equal((await bo.post(`/t/${id}/reply`, { body: 'Twenty-first' })).location, `${path}?page=2#post-21`)
   assert.match((await bo.get(`${path}?page=2`)).text, /Twenty-first/)
   assert.doesNotMatch((await bo.get(path)).text, /Twenty-first/)

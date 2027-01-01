@@ -13,7 +13,7 @@ after(() => f.close())
 const idOf = async (table: string, name: string) => (await f.sql`SELECT id FROM ${f.sql(table)} WHERE name = ${name}`)[0]!.id as string
 
 test('only admins reach the admin pages', async () => {
-  for (const path of ['', '/look', '/layout', '/pages', '/images', '/themes', '/sections', '/groups', '/members', '/sign-in', '/mail', '/extensions']) {
+  for (const path of ['', '/look', '/layout', '/pages', '/images', '/themes', '/sections', '/groups', '/members', '/moderation', '/sign-in', '/mail', '/extensions']) {
     assert.equal((await bo.get(`/admin${path}`)).status, 404, path)
     assert.equal((await bo.post(`/admin${path}`, { name: 'Mine' })).status, 404, path)
     assert.equal((await f.admin.get(`/admin${path}`)).status, 200, path)

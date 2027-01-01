@@ -9,7 +9,7 @@ export function createShell(web: Web) {
     ['/admin', t('Forum')], ['/admin/look', t('Look')], ['/admin/layout', t('Layout')], ['/admin/pages', t('Pages')],
     ['/admin/images', t('Images')], ['/admin/themes', t('Themes')],
     ['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')],
-    ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
+    ['/admin/moderation', t('Moderation')], ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
   ] as const
   return {
     show: (c: C, title: string, content: Child, problem?: string) => web.page(c, `${title} · ${t('Admin')}`, (

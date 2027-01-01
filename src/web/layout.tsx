@@ -2,6 +2,8 @@ import type { Child } from 'hono/jsx'
 import type { PageKind } from '../blocks/layout.ts'
 import { renderArea, type View } from '../blocks/render.tsx'
 import { t } from '../core/i18n.ts'
+import { countOpen, FOREVER } from '../moderation/queries.ts'
+import { Time } from './parts.tsx'
 import type { C, Web } from './context.tsx'
 import { version } from './version.ts'
 
@@ -21,6 +23,8 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
     ...['header', 'announcement', 'footer'].map((area) => (admin ? [] : show(site, area))),
     ...['above', 'main', 'side', 'below'].map((area) => show(own, area)),
   ])
+  const moderated = web.moderated(c)
+  const open = moderated.length ? await countOpen(forum.sql, moderated) : null
   const path = c.req.method === 'GET' ? c.req.path : '/'
   const mode = admin ? 'auto' : (draft?.look ?? forum.themes.look).mode
 
@@ -49,6 +53,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
                 <>
                   <a href={`/u/${encodeURIComponent(user.username)}`}>{user.username}</a>
                   <a href="/account">{t('Account')}</a>
+                  {open && <a href="/moderation">{open.waiting + open.reports ? t('Moderation ({n})', { n: open.waiting + open.reports }) : t('Moderation')}</a>}
                   {isAdmin && <a href="/admin">{t('Admin')}</a>}
                   <form method="post" action="/sign-out"><button class="plain">{t('Sign out')}</button></form>
                 </>
@@ -59,6 +64,13 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
           </div>
         </header>
         <main id="main" class="wrap">
+          {user?.suspended && (
+            <p class="problem">
+              {user.suspended.until >= FOREVER ? t('You are suspended, so you can read but not write.') : <>{t('You are suspended, so you can read but not write until')} <Time at={user.suspended.until} />.</>}
+              {' '}{t('Reason: {reason}', { reason: user.suspended.reason })}
+            </p>
+          )}
+          {user && !user.suspended && user.warnings > 0 && path !== '/account' && <p class="problem"><a href="/account">{t('You have a warning from the moderators.')}</a></p>}
           {view.page === 'home' && <h1 class="unseen">{settings.name}</h1>}
           {above!.length > 0 && <div class="area">{above}</div>}
           {side!.length > 0 ? (

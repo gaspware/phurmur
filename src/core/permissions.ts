@@ -16,6 +16,8 @@ export const corePermissions: PermissionDef[] = [
   { id: 'section.view', label: 'See the section and its topics', scope: 'section', defaults: ['guests', 'members', 'moderators'] },
   { id: 'topic.create', label: 'Start topics', scope: 'section', defaults: ['members', 'moderators'] },
   { id: 'reply.create', label: 'Reply to topics', scope: 'section', defaults: ['members', 'moderators'] },
+  { id: 'moderate', label: 'Moderate topics and replies', scope: 'section', defaults: ['moderators'] },
+  { id: 'members.warn', label: 'Warn and suspend members', scope: 'forum', defaults: ['moderators'] },
 ]
 
 /**
@@ -39,6 +41,11 @@ export class Permissions {
   }
 
   #key = (group: string, section: string | null, permission: string) => `${group}/${section ?? ''}/${permission}`
+
+  /** Every section, for asking in which ones someone can do something. */
+  get sections() {
+    return [...this.#parents.keys()]
+  }
 
   /** The rule set for exactly this place, or undefined when it is inherited. */
   rule = (group: string, section: string | null, permission: string) => this.#rules.get(this.#key(group, section, permission))

@@ -43,6 +43,7 @@ export function createWeb(forum: Forum) {
       signIn: createLimiter(10, 15 * 60_000),
       mail: createLimiter(5, 60 * 60_000),
       post: createLimiter(10, 60_000),
+      report: createLimiter(10, 60 * 60_000),
     },
 
     cookie: {
@@ -51,6 +52,9 @@ export function createWeb(forum: Forum) {
         setCookie(c, cookieName(name), value, { ...cookieOptions, maxAge: seconds }),
       clear: (c: C, name: string) => setCookie(c, cookieName(name), '', { ...cookieOptions, maxAge: 0 }),
     },
+
+    /** The sections this person moderates. Moderating a section they can't see gives nothing. */
+    moderated: (c: C) => (c.var.who.user ? forum.permissions.sections.filter((id) => c.var.who.can('section.view', id) && c.var.who.can('moderate', id)) : []),
 
     /** Signs someone in, replacing the session this browser had. */
     async startSession(c: C, userId: string) {

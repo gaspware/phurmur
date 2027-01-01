@@ -10,7 +10,7 @@ import { connect, type Sql } from '../db/client.ts'
 import { migrate } from '../db/migrate.ts'
 import * as q from '../forum/queries.ts'
 import { findMember } from '../members/queries.ts'
-import type { BlockContext, Events, ExtensionApi, Html, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
+import type { BlockContext, CheckResult, Events, ExtensionApi, Html, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
 import { parseManifest, type Capability, type Manifest } from './manifest.ts'
 import { unpack } from './package.ts'
 
@@ -31,7 +31,7 @@ type Loaded = {
   slots: { slot: string; def: SlotDef }[]
   blocks: BlockDef[]
   postHtml: ((html: string, post: q.Post) => string | Promise<string>)[]
-  checks: ((post: any) => string | void | Promise<string | void>)[]
+  checks: ((post: any) => CheckResult | Promise<CheckResult>)[]
   permissions: PermissionDef[]
   routes: Route[]
   jobs: Map<string, (data: any) => unknown>
@@ -49,6 +49,7 @@ const bundledDir = fileURLToPath(new URL('../../extensions/', import.meta.url))
 const schemaOf = (id: string) => `ext_${id.replaceAll('-', '_')}`
 const permissionId = (extension: string, id: string) => `${extension}:${id}`
 const splitPath = (path: string) => path.split('/').filter(Boolean)
+const shown = <T extends { state: q.State }>(x: T | null) => (x?.state === 'shown' ? x : null)
 
 export class ExtensionHost {
   #loaded: Loaded[] = []
@@ -275,7 +276,7 @@ export class ExtensionHost {
       },
       url: (path) => `/x/${id}/${splitPath(path).join('/')}`,
       topics: {
-        get: (topicId) => q.findTopic(forum.sql, topicId),
+        get: async (topicId) => shown(await q.findTopic(forum.sql, topicId)),
         newest: ({ sectionId, memberId, limit = 20 } = {}) => q.findTopics(forum.sql, {
           sections: sectionId ? [sectionId] : undefined, authorId: memberId, limit: Math.min(limit, 100),
         }),
@@ -286,7 +287,10 @@ export class ExtensionHost {
         },
       },
       posts: {
-        get: (postId) => q.findPost(forum.sql, postId),
+        get: async (postId) => {
+          const post = shown(await q.findPost(forum.sql, postId))
+          return post && shown(await q.findTopic(forum.sql, post.topicId)) && post
+        },
         reply: async ({ memberId, ...input }) => {
           need('content.write')
           return forum.createReply({ ...input, authorId: memberId })
@@ -389,10 +393,13 @@ export class ExtensionHost {
     return html
   }
 
-  /** The first reason an extension has to refuse a post. */
-  async checkPost(post: { memberId: string; sectionId: string; title: string | null; body: string }): Promise<string | undefined> {
+  /** The first reason an extension has to refuse a post, and the first to let a moderator look at it. */
+  async checkPost(post: { memberId: string; sectionId: string; title: string | null; body: string }): Promise<{ problem?: string; hold?: string }> {
     const answers = await this.#each(this.#loaded.flatMap((x) => x.checks.map((check) => ({ x, run: () => check(post) }))))
-    return answers.find((a): a is string => typeof a === 'string' && a !== '')
+    return {
+      problem: answers.find((a): a is string => typeof a === 'string' && a !== ''),
+      hold: answers.find((a): a is { hold: string } => typeof a === 'object' && !!a && typeof a.hold === 'string')?.hold,
+    }
   }
 
   /** A permission name as an extension writes it: its own come first. */
