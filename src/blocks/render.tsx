@@ -7,6 +7,8 @@ import { readData, readVariants } from './types.ts'
 
 /** Which layout a page uses, and what it is about. Pages without one only get the header and footer. */
 export type View = { page: PageKind | 'own' | null; topic?: Topic | null; section?: Section | null; layout?: Layout
+  /** One of the admin pages, which look the same in every theme. */
+  admin?: boolean
   /** The address of a feed with what this page lists. */
   feed?: string
   /** What search engines and the previews other sites make of a link get to know about the page. */

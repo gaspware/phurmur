@@ -228,6 +228,46 @@ test('safe mode starts without extensions', async () => {
   f.forum.config.safeMode = false
 })
 
+test('places, links, sections as a setting and finding members', async () => {
+  const code = `export default (p) => {
+    p.permission({ id: 'tend', label: 'Tend', scope: 'section', defaults: ['moderators'] })
+    p.link({ place: 'admin', label: 'Garden', path: 'garden' })
+    p.link({ place: 'moderation', label: 'Weeds', path: 'weeds', permission: 'tend' })
+    p.slot('topic.row', { render: (topic) => 'row-' + topic.id + '-' })
+    p.slot('section.header', { render: (section) => 'about-' + section.slug })
+    p.slot('post.author', { render: (post) => '<b>beside-' + post.number })
+    p.route('GET', 'garden', () => ({ menu: 'admin', title: 'The garden', body: 'Only admins' }))
+    p.route('GET', 'weeds', async () => {
+      const [topic] = await p.topics.newest({ sectionIds: p.setting('where'), limit: 1 })
+      const first = (await p.posts.first([topic.id])).get(topic.id)
+      const bo = await p.members.find('BO')
+      return { menu: 'moderation', title: 'Weeds', body: p.html\`\${p.person(bo)}\${p.person(first)} \${p.summary(first.body, 9).text}|\${
+        (await p.members.who('tend', topic.sectionId)).map((m) => m.username).join()}|\${(await p.topics.list(['999', topic.id])).length}|\${String(await p.members.can(bo.id, 'section.view', topic.sectionId))}-\${String(await p.members.can(bo.id, 'tend', topic.sectionId))}|\` }
+    })
+  }`
+  const general = (await f.sql`SELECT id FROM sections WHERE slug = 'general'`)[0]!.id
+  await install(pack(code, { id: 'places', name: 'Places', capabilities: ['pages'], settings: [{ key: 'where', label: 'Where', type: 'sections' }] }))
+  await turn('places', 'on')
+  const topic = await newTopic('Roses')
+  await turn('places', 'settings', { [`where.${general}`]: 'yes', 'where.999': 'yes' })
+  assert.deepEqual(f.errors.filter((e) => e.includes('extension places')), [])
+  const moe = await f.member('moe', 'Moderators')
+
+  const list = (await bo.get('/s/general')).text
+  assert.match(list, new RegExp(`row-${topic.split('/')[2]}-`))
+  assert.match(list, /about-general/)
+  assert.match((await bo.get(topic)).text, /&lt;b&gt;beside-1/)
+  assert.match((await f.admin.get('/admin')).text, /href="\/x\/places\/garden"/)
+  assert.match((await f.admin.get('/x/places/garden')).text, /admin\.css[^]*class="admin"[^]*Only admins/)
+  assert.equal((await moe.get('/x/places/garden')).status, 404)
+  assert.match((await moe.get('/moderation')).text, /href="\/x\/places\/weeds"/)
+  const weeds = (await moe.get('/x/places/weeds')).text
+  assert.match(weeds, /href="\/u\/bo"[^]*Text\|[^|]*moe[^|]*\|1\|true-false\|/)
+  assert.doesNotMatch(weeds.split('|')[1]!, /bo/)
+  assert.match((await f.admin.get('/admin/extensions/places')).text, new RegExp(`name="where\\.${general}"[^>]*checked`))
+  await turn('places', 'remove', { sure: 'yes' })
+})
+
 test('everything extensions can use is documented', async () => {
   const api = await readFile(new URL('../src/extensions/api.ts', import.meta.url), 'utf8')
   const docs = await readFile(new URL('../docs/EXTENSIONS.md', import.meta.url), 'utf8')

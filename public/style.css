@@ -215,7 +215,8 @@ body > footer { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; padding-bloc
 .post > header a { text-decoration: none; }
 .post > header a:hover { text-decoration: underline; }
 .post > footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; padding: 0 .7rem .6rem 1.1rem; }
-.post > footer > div:first-child { flex: 1 1 auto; max-width: 100%; }
+.post > footer > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; flex: 1 1 auto; max-width: 100%; }
+.post > footer > div:first-child > :not(form, p, .reactions) { flex: 1 1 100%; }
 .author { font-weight: 600; color: inherit; }
 .body { max-width: 50rem; padding: calc(.25rem * var(--ph-space)) 1.1rem; overflow-wrap: anywhere; }
 .body :is(h3, h4, h5, h6) { margin: 1.3em 0 .4em; line-height: 1.3; }
@@ -254,12 +255,13 @@ time { white-space: nowrap; }
 .stack .check { font-weight: 400; margin-top: .3rem; }
 .link { background: none; border: 0; padding: 0; font: inherit; color: var(--ph-link); text-decoration: underline; cursor: pointer; }
 .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
-.tag { padding: .1rem .5rem; border: 1px solid var(--ph-line); border-radius: 1rem; font-size: .8rem; font-weight: 400; white-space: nowrap; }
+.tag { font-family: var(--ph-font); padding: .1rem .5rem; border: 1px solid var(--ph-line); border-radius: 1rem; font-size: .8rem; font-weight: 400; white-space: nowrap; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem; margin-left: auto; font-size: .92rem; }
 .tools > a, .tools button.link { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .65rem; color: var(--ph-quiet); text-decoration: none; border-radius: var(--small-radius); }
 .tools > a:hover, .tools button.link:hover { background: var(--tint); color: var(--ph-text); }
 .tools .menu > summary { min-width: 2.2rem; height: 2.2rem; color: var(--ph-quiet); }
 .notes { margin-bottom: 1rem; }
+.added { display: inline-flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-left: .35rem; font-size: .8rem; font-weight: 400; vertical-align: middle; }
 @keyframes arrive { from { background: color-mix(in srgb, var(--ph-link) 22%, var(--ph-panel)); } }
 .arrived { animation: arrive 3s ease-out; }
 .arrived-pill { position: fixed; z-index: 20; bottom: calc(1.2rem + env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; padding: .55rem 1.2rem; border-radius: 2rem; box-shadow: 0 6px 24px rgb(0 0 0 / .3); }

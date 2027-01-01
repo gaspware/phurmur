@@ -1166,5 +1166,6 @@
   "{what} is hard to read in {mode}. Choose a stronger colour.": "{what} er vanskelig å lese i {mode}. Velg en sterkere farge.",
   "“{block}” needs an extension that isn’t on.": "«{block}» trenger en utvidelse som ikke er på.",
   "“{id}” comes with Phurmur and can’t be replaced": "«{id}» følger med Phurmur og kan ikke erstattes",
-  "The theme Phurmur starts with. Change its colours, fonts and blocks to make it yours.": "Temaet Phurmur starter med. Endre fargene, skriftene og blokkene for å gjøre det til ditt."
+  "The theme Phurmur starts with. Change its colours, fonts and blocks to make it yours.": "Temaet Phurmur starter med. Endre fargene, skriftene og blokkene for å gjøre det til ditt.",
+  "From extensions": "Fra utvidelser"
 }

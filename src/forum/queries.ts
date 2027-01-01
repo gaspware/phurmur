@@ -102,7 +102,7 @@ export async function listTopics(db: Db, sectionId: string, page: number, reader
 }
 
 export type TopicSearch = {
-  sections?: string[]; authorId?: string; limit: number
+  ids?: string[]; sections?: string[]; authorId?: string; limit: number
   /** new: newest first. active: latest reply first. popular: most replies first. */
   order?: 'new' | 'active' | 'popular'
   /** Only topics with a post in the last days. */
@@ -114,9 +114,10 @@ export type TopicSearch = {
   readerId?: string
 }
 /** Shown topics across sections, newest first unless told otherwise. */
-export const findTopics = (db: Db, { sections, authorId, limit, order = 'new', days, unanswered, tag, offset = 0, readerId }: TopicSearch) => db<Topic[]>`
+export const findTopics = (db: Db, { ids, sections, authorId, limit, order = 'new', days, unanswered, tag, offset = 0, readerId }: TopicSearch) => db<Topic[]>`
   SELECT ${topicColumns(db)} FROM topics t LEFT JOIN users u ON u.id = t.author_id
   WHERE t.state = 'shown'
+    ${ids ? db`AND t.id = ANY (${ids}::bigint[])` : db``}
     ${sections ? db`AND t.section_id = ANY (${sections}::bigint[])` : db``}
     ${authorId ? db`AND t.author_id = ${authorId}` : db``}
     ${days ? db`AND t.last_post_at > now() - ${days} * interval '1 day'` : db``}
@@ -157,6 +158,11 @@ export const listPosts = (db: Db, topicId: string, page: number, reader: Reader)
   WHERE p.topic_id = ${topicId} AND p.number > ${(page - 1) * PAGE_SIZE} AND p.number <= ${page * PAGE_SIZE}
     AND ${readable(db, 'p', reader)}
   ORDER BY p.number`
+
+/** The first post of each of these topics, when everyone can see it. */
+export const openingPosts = (db: Db, topicIds: string[]) => db<Post[]>`
+  SELECT ${postColumns(db)} FROM posts p JOIN topics t ON t.id = p.topic_id LEFT JOIN users u ON u.id = p.author_id
+  WHERE p.topic_id = ANY (${topicIds}::bigint[]) AND p.number = 1 AND p.state = 'shown' AND t.state = 'shown'`
 
 /** The number of the last post a reader sees, which decides how many pages there are. */
 export const lastNumber = async (db: Db, topicId: string, reader: Reader) =>

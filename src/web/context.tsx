@@ -31,6 +31,16 @@ type Status = 200 | 400 | 401 | 403 | 404 | 413 | 429 | 500
 /** A path parameter that is a database id. */
 export const ID = '{[1-9][0-9]{0,17}}'
 
+export const slotContext = (forum: Forum, c: C, topic: Topic | null = null) => (extension: string): SlotContext => {
+  const { user, can } = c.var.who
+  return {
+    member: user && { id: user.id, username: user.username, createdAt: user.createdAt, avatar: user.avatar },
+    admin: c.var.who.isAdmin,
+    can: (permission, sectionId) => can(forum.ext.permissionName(extension, permission), sectionId),
+    topic,
+  }
+}
+
 /** What every page needs to answer a request. */
 export function createWeb(forum: Forum) {
   const { config } = forum
@@ -130,14 +140,7 @@ export function createWeb(forum: Forum) {
     },
 
     /** The visitor as an extension sees them. */
-    slotContext: (c: C, topic: Topic | null = null) => (extension: string): SlotContext => {
-      const { user, can } = c.var.who
-      return {
-        member: user && { id: user.id, username: user.username, createdAt: user.createdAt, avatar: user.avatar },
-        can: (permission, sectionId) => can(forum.ext.permissionName(extension, permission), sectionId),
-        topic,
-      }
-    },
+    slotContext: (c: C, topic: Topic | null = null) => slotContext(forum, c, topic),
   }
   return web
 }

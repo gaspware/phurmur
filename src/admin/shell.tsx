@@ -5,19 +5,21 @@ import { Notice, Problem } from '../web/parts.tsx'
 
 /** What all admin pages share. */
 export function createShell(web: Web) {
-  const groups = () => [
+  const groups = (c: C) => [
     [t('Design'), [['/admin', t('Forum')], ['/admin/look', t('Look')], ['/admin/layout', t('Layout')], ['/admin/pages', t('Pages')], ['/admin/images', t('Images')], ['/admin/themes', t('Themes')]]],
     [t('Community'), [['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')], ['/admin/moderation', t('Moderation')], ['/admin/posts', t('Posts')], ['/admin/tags', t('Tags')], ['/admin/statistics', t('Statistics')]]],
     [t('Running it'), [
       ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
       ['/admin/marketplace', t('Marketplace')], ['/admin/system', t('Updates and backups')],
     ]],
+    ...(added(c).length ? [[t('From extensions'), added(c)] as const] : []),
   ] as const
+  const added = (c: C) => web.forum.ext.links('admin', c.var.who.can).map((l) => [l.href, l.label] as const)
   return {
-    show: (c: C, title: string, content: Child, problem?: string) => web.page(c, `${title} · ${t('Admin')}`, (
+    show: (c: C, title: string, content: Child, problem?: string, status: 200 | 400 = problem ? 400 : 200) => web.page(c, `${title} · ${t('Admin')}`, (
       <div class="admin">
         <nav aria-label={t('Admin')}>
-          {groups().map(([name, pages]) => (
+          {groups(c).map(([name, pages]) => (
             <div>
               <p class="meta">{name}</p>
               {pages.map(([href, label]) => (
@@ -35,7 +37,7 @@ export function createShell(web: Web) {
           {content}
         </div>
       </div>
-    ), problem ? 400 : 200),
+    ), status, { page: null, admin: true }),
     saved: (c: C, path: string) => c.redirect(`${path}?saved`, 303),
   }
 }

@@ -18,7 +18,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 12. **0.12 Private and safe** (done): private messages between two or more members, and two-step sign-in with an app or a passkey.
 13. **0.13 Live** (done): new posts and notifications without reloading, push notifications, email summaries, and replying by email.
 14. **0.14 Growing** (done): trust levels that give members more rights by themselves, statistics for admins, an API for other programs, and more languages.
-15. **0.15 Official extensions**, each in its own repository: badges, voting on answers and suggestions, articles, and assigning topics to moderators. What they need that the extension API lacks is added to it, so they also test it before it is fixed.
+15. **0.15 Official extensions** (done), each in its own repository: badges (`phurmur-badges`), voting on answers and suggestions (`phurmur-voting`), articles (`phurmur-articles`), and assigning topics to moderators (`phurmur-assign`). What they needed that the extension API lacked was added to it, so they also test it before it is fixed.
 16. **1.0.0**: the extension API and theme format are fixed.
 
 As extensions in their own repositories, and not needed for 1.0.0: live chat, wiki posts, AI summaries and translation, calendar, media gallery, clubs.
@@ -70,6 +70,8 @@ Later: paid extensions, import from other forum software.
 - **Statistics only keep totals.** Topics, posts and new members are counted from what is there. Pages shown and members seen are added up for each day, and never say who or what.
 - **The API does what the member could do.** It uses the same checks as the pages, leaves out private messages and the admin pages, and only reads unless the key says otherwise. Making keys is for moderators until an admin allows more.
 - **English is the key of every text**, so a language is one file and a missing text shows in English. Emails and notifications are in the language of who gets them. What is stored for everyone, such as why a post waits, is in the language of the forum.
+- **What extensions can do comes from what real ones needed.** The places in lists, beside names and under sections, the links in the menus and the questions about who may do what were added for the official extensions, and nothing was added that none of them uses.
+- **Votes only go up.** An answer that is wrong needs a reply that says why, and a vote against someone rarely helps.
 - **Updates are never installed by themselves.** The admin is told and presses the button, because an extension is trusted code.
 - **Updates only come from where the package came from.** Another marketplace, or a file, can hold something else under the same id.
 - **The checksum comes from the marketplace too**, so it protects against a damaged or swapped file, not against a marketplace that was taken over. Signed listings can be added later.

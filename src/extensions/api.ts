@@ -31,6 +31,12 @@ export type Events = {
 export type Slots = {
   /** Under the title of a topic. */
   'topic.header': Topic
+  /** After the title of a topic in lists. Meant for something short. */
+  'topic.row': Topic
+  /** Under the name and description of a section. */
+  'section.header': Section
+  /** Next to the name of who wrote a post. Meant for something short. */
+  'post.author': Post
   /** Under the text of a post. */
   'post.footer': Post
   /** Next to the date of a post. Meant for small buttons. */
@@ -42,6 +48,8 @@ export type Slots = {
 /** The person looking at the page. */
 export type Viewer = {
   member: Member | null
+  /** Whether it is an admin, who can do everything. */
+  admin: boolean
   /** Takes a permission of this extension or of Phurmur. */
   can: (permission: string, sectionId?: string) => boolean
 }
@@ -65,7 +73,8 @@ export type RouteRequest = Viewer & {
 }
 
 export type RouteResult =
-  | { title: string; body: Html; status?: number }
+  /** With menu, the page belongs to the admin pages (only admins get it) or to those for moderators (check the permission yourself). */
+  | { title: string; body: Html; status?: number; menu?: 'admin' | 'moderation' }
   | { redirect: string }
   | { json: unknown; status?: number }
   /** Shows the ordinary "page not found". */
@@ -124,17 +133,28 @@ export type ExtensionApi = {
   /** Needs "pages". Addresses are /x/<extension id>/<path>, and :name matches one part. */
   route: (method: 'GET' | 'POST', path: string, handle: (request: RouteRequest) => Awaitable<RouteResult>) => void
   url: (path: string) => string
+  /** Adds one of its pages to the menu for admins or moderators. With a permission, only those who have it, in any section, see the link. */
+  link: (def: { place: 'admin' | 'moderation'; label: string; path: string; permission?: string }) => void
+  /** The picture and name of a member, as everywhere on the forum. Takes a post too. */
+  person: (who: { username?: string; author?: string | null; avatar: string | null }) => Html
+  /** The first words of a text in Markdown, and the address of its first picture, both without what is hidden. */
+  summary: (text: string, length?: number) => { text: string; image: string | null }
 
   /** Only what everyone who can see the section sees, so nothing waiting or hidden. */
   topics: {
     get: (id: string) => Promise<Topic | null>
-    newest: (options?: { sectionId?: string; memberId?: string; limit?: number }) => Promise<Topic[]>
+    /** At most 100. offset skips that many. */
+    newest: (options?: { sectionId?: string; sectionIds?: string[]; memberId?: string; limit?: number; offset?: number }) => Promise<Topic[]>
+    /** Those of the ids that can be shown, in the same order. */
+    list: (ids: string[]) => Promise<Topic[]>
     url: (topic: Topic, postNumber?: number) => string
     /** Needs "content.write". */
     create: (input: { sectionId: string; memberId: string | null; title: string; body: string }) => Promise<Topic>
   }
   posts: {
     get: (id: string) => Promise<Post | null>
+    /** The first post of each topic, by the id of the topic. */
+    first: (topicIds: string[]) => Promise<Map<string, Post>>
     /** Needs "content.write". Null when the topic is gone. */
     reply: (input: { topicId: string; memberId: string | null; body: string }) => Promise<Post | null>
     /** The spam limits, for text a member writes in your own form. A problem is a message for the member, and hold a reason why a post like it would wait for a moderator. */
@@ -145,6 +165,12 @@ export type ExtensionApi = {
   sections: { list: () => Promise<Section[]> }
   members: {
     get: (id: string) => Promise<Member | null>
+    /** By username, in capitals or not. */
+    find: (username: string) => Promise<Member | null>
+    /** Who has a permission, by name and at most 200. Those who are suspended are left out. */
+    who: (permission: string, sectionId?: string) => Promise<Member[]>
+    /** Whether this member has a permission, such as before you notify them. */
+    can: (id: string, permission: string, sectionId?: string) => Promise<boolean>
     /** Needs "mail". Sends in the background, without showing the address to the extension. A function runs in the member's language. */
     mail: (id: string, message: InTheirLanguage<{ subject: string; text: string }>) => Promise<void>
   }

@@ -14,7 +14,7 @@ export type Capability = keyof typeof capabilities
 export type SettingField = {
   key: string
   label: string
-  type: 'text' | 'textarea' | 'number' | 'checkbox' | 'select' | 'secret'
+  type: 'text' | 'textarea' | 'number' | 'checkbox' | 'select' | 'secret' | 'sections'
   options?: string[]
   default?: string | number | boolean
   help?: string
@@ -63,7 +63,7 @@ export function parseManifest(text: string): Manifest {
   if (typeof api !== 'number' || !Number.isInteger(api) || api < 1) return fail('"api" must be a whole number')
   if (api > API_VERSION) return fail(`needs extension API ${api}, but this Phurmur has ${API_VERSION}. Upgrade Phurmur first`)
 
-  const types = ['text', 'textarea', 'number', 'checkbox', 'select', 'secret']
+  const types = ['text', 'textarea', 'number', 'checkbox', 'select', 'secret', 'sections']
   const settings = (raw.settings ?? []) as SettingField[]
   if (!Array.isArray(settings)) return fail('"settings" must be a list')
   for (const s of settings) {
