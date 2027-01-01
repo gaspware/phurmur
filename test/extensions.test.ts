@@ -271,6 +271,85 @@ test('places, links, sections as a setting and finding members', async () => {
   await turn('places', 'remove', { sure: 'yes' })
 })
 
+test('sections of an extension, with members of their own', async () => {
+  const code = `export default (p) => {
+    p.spaces.home({ label: 'Crews', path: '' })
+    p.link({ place: 'menu', label: 'Crews', path: '' })
+    p.route('GET', '', async ({ member }) => ({ json: { roles: member ? Object.fromEntries(await p.spaces.rolesOf(member.id)) : {}, list: await p.spaces.list() } }))
+    p.route('POST', 'make', async ({ form }) => ({ json: await p.spaces.create(form) }))
+    p.route('POST', 'role', async ({ form }) => { await p.spaces.setRole(form.id, form.member, form.role || null); return { json: await p.spaces.people(form.id) } })
+    p.route('POST', 'change', async ({ form: { id, ...more } }) => { await p.spaces.update(id, more); return { json: {} } })
+    p.route('POST', 'remove', async ({ form }) => { await p.spaces.remove(form.id); return { json: {} } })
+  }`
+  assert.equal((await install(pack(code, { id: 'crews', capabilities: ['pages', 'spaces'] }))).status, 303)
+  await f.admin.post('/admin/extensions/crews/on')
+  const [lea, kit, out, mod] = [await f.member('lea'), await f.member('kit'), await f.member('out'), await f.member('mod', 'Moderators')]
+  // A group that may see and write everywhere gets in nowhere by that.
+  await f.sql`INSERT INTO groups (name) VALUES ('Everywhere')`
+  const [{ id: everywhere }] = await f.sql<[{ id: string }]>`SELECT id FROM groups WHERE name = 'Everywhere'`
+  for (const x of ['section.view', 'topic.create']) await f.sql`INSERT INTO permissions (group_id, permission, allowed) VALUES (${everywhere}, ${x}, true)`
+  await f.sql`INSERT INTO user_groups (user_id, group_id) VALUES (${out.id}, ${everywhere})`
+  const send = async (path: string, form: Record<string, string>) => JSON.parse((await f.admin.post(`/x/crews/${path}`, form)).text)
+  const crew = await send('make', { name: 'Night crew', view: 'people', icon: '🌙' })
+  assert.equal(crew.slug, 'crews-night-crew')
+  assert.equal((await send('make', { name: 'Night crew', view: 'everyone' })).slug, 'crews-night-crew-2')
+  await send('role', { id: crew.id, member: lea.id, role: 'leader' })
+  const people = await send('role', { id: crew.id, member: kit.id, role: 'member' })
+  assert.deepEqual(people.map((x: { username: string; role: string }) => `${x.username} ${x.role}`), ['lea leader', 'kit member'])
+
+  const path = `/s/${crew.slug}`
+  for (const who of [out, f.visitor()]) assert.equal((await who.get(path)).status, 404)
+  assert.match((await kit.get(path)).text, /<a href="\/x\/crews\/">Crews<\/a>/)
+  const topic = (await kit.post(`${path}/new`, { title: 'Secret plan', body: 'Lantern' })).location!
+  assert.equal((await out.post(`${path}/new`, { title: 'X', body: 'X' })).status, 404)
+  for (const who of [out, f.visitor()]) {
+    assert.equal((await who.get(topic)).status, 404)
+    assert.doesNotMatch((await who.get('/search?q=lantern')).text, /Secret plan/)
+    assert.doesNotMatch((await who.get('/')).text, /Secret plan|Night crew/)
+  }
+  assert.match((await lea.get('/unread')).text, /Secret plan/)
+  // Nor in the lists of sections, for those in it either.
+  for (const page of ['/sections', '/admin/layout/home']) assert.doesNotMatch((await f.admin.get(page)).text, /Night crew/)
+  assert.doesNotMatch((await f.admin.get('/new')).text, /Night crew/)
+  assert.match((await kit.get('/')).text, /href="\/x\/crews\/">Crews/)
+  assert.doesNotMatch((await out.get('/u/kit')).text, /night.crew/i)
+
+  // Who leads it moderates it, and nothing else, and doesn't count as staff.
+  const id = topic.split('/')[2]!
+  assert.equal((await lea.post(`/t/${id}/moderate`, { action: 'pin' })).status, 303)
+  assert.equal((await kit.post(`/t/${id}/moderate`, { action: 'pin' })).status, 404)
+  const general = (await kit.post('/s/general/new', { title: 'Open', body: 'x' })).location!.split('/')[2]!
+  assert.equal((await lea.post(`/t/${general}/moderate`, { action: 'pin' })).status, 404)
+  assert.match((await kit.get('/u/lea')).text, /value="yes"[^>]*>Ignore</)
+  // Those who moderate the whole forum get in, but don't see it among what is new.
+  assert.equal((await mod.get(topic)).status, 200)
+  assert.doesNotMatch((await mod.get('/unread')).text, /Secret plan/)
+
+  // Saving the groups of a member under Admin leaves them in it.
+  await f.admin.post(`/admin/members/${kit.id}`)
+  assert.equal((await kit.get(path)).status, 200)
+  await send('change', { id: crew.id, name: 'Day crew', view: 'everyone' })
+  assert.equal((await f.visitor().get(topic)).status, 200)
+  assert.equal((await out.post(`/t/${id}/reply`, { body: 'x' })).status, 403)
+  await send('change', { id: crew.id, view: 'people' })
+  await send('role', { id: crew.id, member: kit.id, role: '' })
+  assert.equal((await kit.get(topic)).status, 404)
+  const [general2] = await f.sql`SELECT id FROM sections WHERE slug = 'general'`
+  assert.equal((await f.admin.post('/x/crews/remove', { id: general2!.id })).status, 500)
+
+  // Uninstalling keeps them for the next time.
+  await f.admin.post('/admin/extensions/crews/remove', { sure: 'yes' })
+  assert.match((await f.admin.get('/admin/sections')).text, /2 sections belong to extensions/)
+  assert.equal((await lea.get(path)).status, 200)
+  await install(pack(code, { id: 'crews', capabilities: ['pages', 'spaces'] }))
+  await f.admin.post('/admin/extensions/crews/on')
+  assert.equal(JSON.parse((await lea.get('/x/crews/')).text).roles[crew.id], 'leader')
+  await send('remove', { id: crew.id })
+  assert.equal((await lea.get(path)).status, 404)
+  assert.equal((await f.sql`SELECT 1 FROM topics WHERE id = ${id}`).length, 0)
+  f.errors.splice(0)
+})
+
 test('everything extensions can use is documented', async () => {
   const api = await readFile(new URL('../src/extensions/api.ts', import.meta.url), 'utf8')
   const docs = await readFile(new URL('../docs/EXTENSIONS.md', import.meta.url), 'utf8')

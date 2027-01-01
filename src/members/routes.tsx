@@ -576,7 +576,7 @@ export function memberRoutes(app: App, web: Web) {
     const visible = (await listSections(sql)).filter((s) => c.var.who.can('section.view', s.id)).map((s) => s.id)
     const topics = await findTopics(sql, { sections: visible, authorId: member.id, limit: 10 })
     const added = await sql<{ groupId: string }[]>`SELECT group_id AS "groupId" FROM user_groups WHERE user_id = ${member.id}`
-    const groups = forum.permissions.groupsOf(added.map((g) => g.groupId)).filter((g) => g.system !== 'members')
+    const groups = forum.permissions.groupsOf(added.map((g) => g.groupId)).filter((g) => g.system !== 'members' && !g.spaceId)
     const { user } = c.var.who
     const ignored = !!user && (await listIgnored(sql, user.id)).some((x) => x.id === member.id)
     const mayIgnore = ignored || (!!user && user.id !== member.id && (await mayBeIgnored(forum, member.id)))

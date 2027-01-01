@@ -49,10 +49,11 @@ export function forumRoutes(app: App, web: Web) {
 
   // For front pages without the section list, so a layout can't cut people off from the forum.
   const crumbHome = () => ([...everyBlock(forum.themes.layout('home'))].some((b) => b.type === 'sections') ? '/' : '/sections')
-  writingRoutes(app, web, writing, crumbHome)
+  const crumbStart = (section: q.Section) => (section.extension && forum.ext.spaceHome(section.extension)) || { home: crumbHome() }
+  writingRoutes(app, web, writing, crumbStart)
 
   app.get('/sections', async (c) => {
-    const all = await visibleSections(forum, c)
+    const all = (await visibleSections(forum, c)).filter((s) => !s.extension)
     const top = all.filter((s) => !all.some((x) => x.id === s.parentId))
     return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1>{await sectionList(sql, c, { sections: top, all, style: listStyles(web, c).sections })}</>)
   })
@@ -61,7 +62,8 @@ export function forumRoutes(app: App, web: Web) {
   app.get('/new', async (c) => {
     if (!c.var.who.user) return web.toSignIn(c)
     const all = await visibleSections(forum, c)
-    const open = all.filter((s) => c.var.who.can('topic.create', s.id))
+    const mine = c.var.who.user.groups
+    const open = all.filter((s) => c.var.who.can('topic.create', s.id) && forum.permissions.isAmong(s.id, mine))
     if (!open.length) return mayNot(c)
     if (open.length === 1) return c.redirect(`/s/${open[0]!.slug}/new`)
     return web.page(c, t('New topic'), (
@@ -95,7 +97,7 @@ export function forumRoutes(app: App, web: Web) {
     const [notes] = await forum.ext.slot('section.header', [section], web.slotContext(c))
     return web.page(c, section.name, (
       <>
-        <Crumbs home={crumbHome()} sections={await parentOf(c, section)} />
+        <Crumbs {...crumbStart(section)} sections={await parentOf(c, section)} />
         <div class="heading">
           <h1 class="by"><SectionIcon section={section} />{section.name}</h1>
           <div class="row">
@@ -171,7 +173,7 @@ export function forumRoutes(app: App, web: Web) {
     ])
     return web.page(c, topic.title, (
       <>
-        <Crumbs home={crumbHome()} sections={[...(await parentOf(c, section)), section]} />
+        <Crumbs {...crumbStart(section)} sections={[...(await parentOf(c, section)), section]} />
         <h1>{topic.title}</h1>
         <Tags tags={tags.get(topic.id)} />
         <div class="topic-bar">

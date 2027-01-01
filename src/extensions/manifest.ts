@@ -3,6 +3,7 @@ import { API_VERSION } from './api.ts'
 export const capabilities = {
   'content.write': 'Write topics and replies',
   pages: 'Add pages and buttons that do something',
+  spaces: 'Make sections of its own, and decide who can see and lead them',
   database: 'Keep its own data, and use the forum’s database directly',
   jobs: 'Work in the background',
   http: 'Contact other services',

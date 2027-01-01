@@ -37,7 +37,7 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
   const visible = async (c: Context<Env>) => (await q.listSections(sql)).filter((s) => c.var.who.can('section.view', s.id))
   /** The chosen section with those below it, or all, and only what this person may see. */
   const within = async (c: Context<Env>, section: string) =>
-    (await visible(c)).filter((s) => !section || s.id === section || s.parentId === section).map((s) => s.id)
+    (await visible(c)).filter((s) => !section ? forum.permissions.isAmong(s.id, c.var.who.user?.groups ?? []) : s.id === section || s.parentId === section).map((s) => s.id)
 
   /** The look of lists set for the whole forum, unless the block says otherwise. */
   const styleOf = <K extends 'sections' | 'topics'>(c: Context<Env>, kind: K, chosen?: string) =>
@@ -116,7 +116,7 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
         variants: [pick('list', t('Show as'), { forum: t('As set under Look'), list: t('Classic list'), cards: t('Cards'), compact: t('Compact'), grouped: t('Grouped under headings') })],
       },
       render: async ({ title }, { c, variants }) => {
-        const all = await visible(c)
+        const all = (await visible(c)).filter((s) => !s.extension)
         const top = all.filter((s) => !all.some((x) => x.id === s.parentId))
         return (
           <>

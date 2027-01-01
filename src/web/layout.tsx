@@ -96,6 +96,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
                       <a href="/unread">{t('Unread')}</a>
                       <a href="/saved">{t('Saved posts')}</a>
                       <a href="/drafts">{t('Drafts')}</a>
+                      {forum.ext.links('menu', c.var.who.can).map((l) => <a href={l.href}>{l.label}</a>)}
                       <a href="/account">{t('Account')}</a>
                       {open && <a href="/moderation" class="apart">{waiting ? t('Moderation ({n})', { n: waiting }) : t('Moderation')}</a>}
                       {isAdmin && <a href="/admin" class={open ? undefined : 'apart'}>{t('Admin')}</a>}

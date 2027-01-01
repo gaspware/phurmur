@@ -29,7 +29,7 @@ async function summary(forum: Forum, { id, email, since }: { id: string; email: 
   const { sql, permissions, config: { origin }, settings: { all: { name } } } = forum
   const who = await forum.whoIs(id)
   if (!who) return
-  const sections = permissions.sections.filter((s) => who.can('section.view', s))
+  const sections = permissions.sections.filter((s) => who.can('section.view', s) && permissions.isAmong(s, who.user!.groups))
   const topics = await sql<{ id: string; title: string; section: string; fresh: number; isNew: boolean; body: string; total: number }[]>`
     SELECT t.id, t.title, s.name AS section, t.created_at > ${since} AS "isNew", p.body, count(*) OVER ()::int AS total,
       (SELECT count(*)::int FROM posts WHERE topic_id = t.id AND number > 1 AND state = 'shown' AND created_at > ${since}) AS fresh

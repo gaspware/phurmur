@@ -87,14 +87,14 @@ export function adminRoutes(app: App, web: Web) {
     red: t('Red'), orange: t('Orange'), yellow: t('Yellow'), green: t('Green'), teal: t('Teal'), blue: t('Blue'), purple: t('Purple'), pink: t('Pink'),
   })
 
-  const SectionFields = ({ v, sections, self }: { v: Record<string, string>; sections: { id: string; name: string; parentId: string | null }[]; self?: string }) => (
+  const SectionFields = ({ v, sections, self }: { v: Record<string, string>; sections: { id: string; name: string; parentId: string | null; extension: string | null }[]; self?: string }) => (
     <>
       <Field name="name" label={t('Name')} value={v.name} required maxlength={60} />
       <Field name="description" label={t('Description')} value={v.description} maxlength={200} />
       <label for="parent">{t('Inside')}</label>
       <select id="parent" name="parent">
         <option value="">{t('Nothing, it is a main section')}</option>
-        {sections.filter((s) => !s.parentId && s.id !== self).map((s) => <option value={s.id} selected={v.parent === s.id}>{s.name}</option>)}
+        {sections.filter((s) => !s.parentId && !s.extension && s.id !== self).map((s) => <option value={s.id} selected={v.parent === s.id}>{s.name}</option>)}
       </select>
       <Field name="icon" label={t('Icon')} value={v.icon} maxlength={30} placeholder="💡" help={t('One emoji or two letters. Optional.')} />
       <label for="colour">{t('Colour')}</label>
@@ -114,13 +114,15 @@ export function adminRoutes(app: App, web: Web) {
       : !isIcon(v.icon) ? t('The icon must be one emoji or at most two letters.')
       : v.colour && !(sectionColours as readonly string[]).includes(v.colour) ? t('Choose a colour from the list.')
       : all.some((s) => s.slug === slug && s.id !== self) ? t('There is already a section with that name.')
-      : v.parent && !all.some((s) => s.id === v.parent && !s.parentId && s.id !== self) ? t('That section can’t hold others.')
+      : v.parent && !all.some((s) => s.id === v.parent && !s.parentId && !s.extension && s.id !== self) ? t('That section can’t hold others.')
       : v.parent && all.some((s) => s.parentId === self) && self ? t('This section holds others, so it can’t be inside one.')
       : undefined
   }
 
   const sectionsPage = async (c: C, v: Record<string, string> = {}, problem?: string) => {
-    const all = await listSections(sql)
+    const every = await listSections(sql)
+    const all = every.filter((s) => !s.extension)
+    const owned = every.filter((s) => s.extension)
     const Row = ({ s, at, of }: { s: SectionSummary; at: number; of: number }) => (
       <li class={s.parentId ? 'inside' : undefined} data-drag="" data-id={s.id} data-parent={s.parentId ?? ''} data-name={s.name}>
         <span class="grip" aria-hidden="true"></span>
@@ -150,6 +152,12 @@ export function adminRoutes(app: App, web: Web) {
           data-inside={t('{name} is now inside {parent}. Permissions set to Default follow that section, also who can see it.')}
           data-main={t('{name} is now a main section. Permissions set to Default follow Groups, also who can see it.')}></p>
         <script type="module" src={`/sections.js?v=${version}`}></script>
+        {owned.length > 0 && (
+          <details>
+            <summary>{tn('{n} section belongs to an extension', '{n} sections belong to extensions', owned.length)}</summary>
+            <ul>{owned.map((s) => <li><a href={`/admin/sections/${s.id}`}>{s.name}</a> <span class="meta">{s.extension}</span></li>)}</ul>
+          </details>
+        )}
         <h2>{t('New section')}</h2>
         <form method="post" class="stack"><SectionFields v={v} sections={all} /><button>{t('Add section')}</button></form>
       </>
@@ -173,7 +181,7 @@ export function adminRoutes(app: App, web: Web) {
     const problem = await sql.begin(async (tx) => {
       // One at a time, so two admins moving things don't mix up the numbers.
       await tx`SELECT id FROM sections ORDER BY id FOR UPDATE`
-      const all = await listSections(tx)
+      const all = (await listSections(tx)).filter((s) => !s.extension)
       const section = all.find((s) => s.id === id)
       if (!section) return t('That section is gone.')
       const inside = (parent: string | null) => all.filter((s) => s.parentId === parent).map((s) => s.id)
@@ -234,7 +242,7 @@ export function adminRoutes(app: App, web: Web) {
     const v = (await web.form(c)).values(...sectionFields)
     const problem = await sectionProblem(v, id)
     if (problem) return sectionPage(c, id, v, problem)
-    await sql`UPDATE sections SET slug = ${slugify(v.name)}, name = ${v.name}, description = ${v.description},
+    await sql`UPDATE sections SET slug = CASE WHEN extension IS NULL THEN ${slugify(v.name)} ELSE slug END, name = ${v.name}, description = ${v.description},
       parent_id = ${v.parent || null}, icon = ${v.icon}, colour = ${v.colour} WHERE id = ${id}`
     await permissions.load(sql)
     return saved(c, `/admin/sections/${id}`)
@@ -457,7 +465,7 @@ export function adminRoutes(app: App, web: Web) {
       if (!(await tx`SELECT 1 FROM users WHERE id = ${id}`).length) return true
       const others = await tx`SELECT 1 FROM user_groups WHERE group_id = ${admins!.id} AND user_id <> ${id} LIMIT 1`
       if (!wanted.includes(admins!.id) && !others.length) return false
-      await tx`DELETE FROM user_groups WHERE user_id = ${id} AND NOT (group_id = ANY (${wanted}::bigint[]))`
+      await tx`DELETE FROM user_groups WHERE user_id = ${id} AND NOT (group_id = ANY (${wanted}::bigint[])) AND group_id IN (SELECT id FROM groups WHERE space_id IS NULL)`
       for (const g of wanted) await tx`INSERT INTO user_groups (user_id, group_id) VALUES (${id}, ${g}) ON CONFLICT DO NOTHING`
       return true
     })

@@ -46,7 +46,7 @@ export function findingRoutes(app: App, web: Web) {
           <div><label for="author">{t('Written by')}</label><input id="author" name="author" value={author} maxlength={30} /></div>
           <div><label for="section">{t('In')}</label><select id="section" name="section">
             <option value="">{t('All sections')}</option>
-            {visible.map((s) => <option value={s.id} selected={s.id === place}>{s.name}</option>)}
+            {visible.filter((s) => s.id === place || forum.permissions.isAmong(s.id, c.var.who.user?.groups ?? [])).map((s) => <option value={s.id} selected={s.id === place}>{s.name}</option>)}
           </select></div>
           <div><label for="order">{t('Order')}</label><select id="order" name="order">
             <option value="best">{t('Best match')}</option><option value="newest" selected={newest}>{t('Newest')}</option>
@@ -84,7 +84,8 @@ export function findingRoutes(app: App, web: Web) {
     const { user } = c.var.who
     if (!user) return web.toSignIn(c)
     const sections = await visibleSections(forum, c)
-    const topics = await listUnread(sql, user.id, sections.map((s) => s.id), 50)
+    // Not what is new in groups someone isn't in.
+    const topics = await listUnread(sql, user.id, sections.filter((s) => forum.permissions.isAmong(s.id, user.groups)).map((s) => s.id), 50)
     return web.page(c, t('Unread'), (
       <>
         <div class="heading">
@@ -226,7 +227,7 @@ ${urls.map(({ path, at }) => html`<url><loc>${forum.config.origin}${path}</loc>$
 
   const feed = async (c: C, section: q.Section | null) => {
     const { origin } = forum.config
-    const open = openSections().filter((id) => !section || id === section.id)
+    const open = openSections().filter((id) => (section ? id === section.id : !forum.permissions.isOwned(id)))
     if (section && !open.length) return web.notFound(c)
     const topics = await q.findTopics(sql, { sections: open, limit: 30 })
     const posts = await q.firstPosts(sql, topics.map((x) => x.id))

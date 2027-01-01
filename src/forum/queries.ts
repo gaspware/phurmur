@@ -11,6 +11,8 @@ export type Section = {
   id: string; parentId: string | null; slug: string; name: string; description: string; position: number
   /** An emoji or two letters, and the name of a colour. Both may be empty. */
   icon: string; colour: string
+  /** The id of the extension it belongs to. Such a section isn't in the lists of sections. */
+  extension: string | null
 }
 export type SectionSummary = Section & { topics: number; posts: number; lastPostAt: Date | null }
 /** waiting: only the author and moderators see it, until it is approved. hidden: only moderators. */
@@ -41,7 +43,7 @@ export const postPath = (t: { id: string; title: string }, number: number) => {
   return `${topicPath(t)}${page > 1 ? `?page=${page}` : ''}#post-${number}`
 }
 
-const sectionColumns = (db: Db) => db`s.id, s.parent_id AS "parentId", s.slug, s.name, s.description, s.position, s.icon, s.colour`
+const sectionColumns = (db: Db) => db`s.id, s.parent_id AS "parentId", s.slug, s.name, s.description, s.position, s.icon, s.colour, s.extension`
 export const topicColumns = (db: Db) => db`t.id, t.section_id AS "sectionId", t.title, t.author_id AS "authorId",
   u.username AS author, t.created_at AS "createdAt", t.last_post_at AS "lastPostAt", t.reply_count AS "replyCount",
   t.state, t.pinned, t.locked`

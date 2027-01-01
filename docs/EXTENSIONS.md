@@ -52,6 +52,7 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 | --- | --- |
 | `content.write` | `phurmur.topics.create`, `phurmur.posts.reply` |
 | `pages` | `phurmur.route` |
+| `spaces` | `phurmur.spaces` |
 | `database` | `phurmur.sql`, and `.sql` files in the `migrations` folder |
 | `jobs` | `phurmur.jobs` |
 | `http` | `phurmur.fetch` |
@@ -133,7 +134,7 @@ A topic or reply that waits for a moderator isn't there yet for extensions. Its 
 
 Forms sent from other sites are refused for you. **Check permissions in the handler**, not only where you show the button, and check `can('section.view', topic.sectionId)` before you show or change anything in a topic.
 
-`phurmur.link({ place, label, path, permission })` puts one of your pages in the menu for admins (`place: 'admin'`) or moderators (`place: 'moderation'`). With a permission, only those who have it in some section see the link.
+`phurmur.link({ place, label, path, permission })` puts one of your pages in the menu for admins (`place: 'admin'`) or moderators (`place: 'moderation'`), or in the menu every member has under their picture (`place: 'menu'`). With a permission, only those who have it in some section see the link.
 
 `phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `image.upload`, `file.upload`, `tag.create`, `message.send` and `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
 
@@ -154,6 +155,22 @@ A topic has `pinned` and `locked`. A moderator can move a topic to another secti
 
 A member and a post have `avatar`, the address of the picture or null. A post has `editedAt`, null until it is edited.
 A section has `icon`, an emoji or two letters, and `colour`, both empty when the admin chose none.
+
+## Sections of its own
+
+With `spaces`, an extension makes sections that belong to it, such as one for each group of friends. Each has people in it, and some who lead it. Someone in it may read and write there, and who leads it moderates it too. Everybody else gets in only when its `view` is `everyone`, and then only to read. Admins, and those who moderate the whole forum, get in everywhere.
+
+Everything else in the forum knows this already: `can('section.view', id)`, search, notifications, feeds and the moderators' pages. The sections stay out of the lists of sections, and what is new in them shows only to the people in them. So show where they are on a page of your own.
+
+- `phurmur.spaces.home({ label, path })`: that page, for the links at the top of each section
+- `create({ name, description, icon, colour, view })` gives the section. `update(id, changes)` takes the same fields. `remove(id)` deletes it with everything in it.
+- `list(ids)`: all of them or only these, with `view`, `people`, `topics` and `lastPostAt`. It doesn't check who may see them.
+- `people(id)`: the members in one, with `role` (`leader` or `member`) and `since`
+- `rolesOf(memberId)`: a `Map` from the id of a section to the role
+- `setRole(id, memberId, role)`: puts a member in, changes the role, or takes them out with `null`
+- `url(section)`
+
+Who may do this is for you to check first. Uninstalling keeps the sections and who is in them, and installing again finds them. Until then an admin finds them under **Admin → Sections**.
 
 ## Other languages
 

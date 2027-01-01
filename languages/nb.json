@@ -1249,5 +1249,8 @@
   "Refuse known spammers": "Avvis kjente spammere",
   "Asks stopforumspam.org about everyone who signs up. It gets their network address and a hash of their email address, so say so in your privacy policy.": "Spør stopforumspam.org om alle som registrerer seg. Tjenesten får nettverksadressen og en hash av e-postadressen, så nevn det i personvernerklæringen din.",
   "Members can change their username": "Medlemmer kan endre brukernavnet sitt",
-  "This line needs a question, a | and an answer: {line}": "Denne linjen trenger et spørsmål, en | og et svar: {line}"
+  "This line needs a question, a | and an answer: {line}": "Denne linjen trenger et spørsmål, en | og et svar: {line}",
+  "{n} sections belong to extensions": "{n} kategorier hører til utvidelser",
+  "{n} section belongs to an extension": "{n} kategori hører til en utvidelse",
+  "Make sections of its own, and decide who can see and lead them": "Lage egne kategorier, og bestemme hvem som kan se og lede dem"
 }

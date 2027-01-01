@@ -18,8 +18,8 @@ export const New = ({ href }: { href?: string }) => (href ? <a class="tag new" h
 export const SectionIcon = ({ section: { icon, colour } }: { section: q.Section }) => (
   <span class={`section-icon ${colour && `colour-${colour}`}`} aria-hidden="true">{icon || <Icon name="talk" />}</span>
 )
-export const Crumbs = ({ sections, home = '/' }: { sections: q.Section[]; home?: string }) => (
-  <nav class="crumbs" aria-label={t('Where you are')}><a href={home}>{t('All sections')}</a>{sections.map((s) => <> <span aria-hidden="true">›</span> <a href={`/s/${s.slug}`}>{s.name}</a></>)}</nav>
+export const Crumbs = ({ sections, home = '/', label }: { sections: q.Section[]; home?: string; label?: string }) => (
+  <nav class="crumbs" aria-label={t('Where you are')}><a href={home}>{label ?? t('All sections')}</a>{sections.map((s) => <> <span aria-hidden="true">›</span> <a href={`/s/${s.slug}`}>{s.name}</a></>)}</nav>
 )
 
 export const Tags = ({ tags }: { tags?: { name: string; slug?: string }[] }) => (!tags?.length ? null : (
