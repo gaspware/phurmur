@@ -10,14 +10,15 @@ import { titlesOf } from '../members/levels.ts'
 import { listIgnored } from '../members/ignores.ts'
 import { findPage } from './pages.ts'
 import { type Found, mayReply, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
-import { postTools, StateTag, TopicTools } from '../moderation/parts.tsx'
+import { Pick, PickPosts, PickTopics, postTools, StateTag, TopicTools } from '../moderation/parts.tsx'
 import { dropDraft } from './drafts.ts'
 import { Crumbs, listStyles, SectionIcon, sectionList, Tags, topicList } from './parts.tsx'
 import { savedOf, setSaved } from './saved.ts'
 import { tagsOf } from './tags.ts'
 import * as q from './queries.ts'
-import { firstUnread, follows, markRead, setFollow } from './reading.ts'
+import { firstUnread, follows, markRead } from './reading.ts'
 import { renderBodies } from './render.ts'
+import { WatchButton, watches } from './watching.tsx'
 import { createWriting, mayWithdraw, WriterTools, writingRoutes, type Written } from './writing.tsx'
 
 /** Below a post: what extensions show, such as reactions, and what you can do with it. */
@@ -48,10 +49,11 @@ export function forumRoutes(app: App, web: Web) {
 
   // For front pages without the section list, so a layout can't cut people off from the forum.
   const crumbHome = () => ([...everyBlock(forum.themes.layout('home'))].some((b) => b.type === 'sections') ? '/' : '/sections')
-  writingRoutes(app, web, writing, crumbHome)
+  const crumbStart = (section: q.Section) => (section.extension && forum.ext.spaceHome(section.extension)) || { home: crumbHome() }
+  writingRoutes(app, web, writing, crumbStart)
 
   app.get('/sections', async (c) => {
-    const all = await visibleSections(forum, c)
+    const all = (await visibleSections(forum, c)).filter((s) => !s.extension)
     const top = all.filter((s) => !all.some((x) => x.id === s.parentId))
     return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1>{await sectionList(sql, c, { sections: top, all, style: listStyles(web, c).sections })}</>)
   })
@@ -60,7 +62,8 @@ export function forumRoutes(app: App, web: Web) {
   app.get('/new', async (c) => {
     if (!c.var.who.user) return web.toSignIn(c)
     const all = await visibleSections(forum, c)
-    const open = all.filter((s) => c.var.who.can('topic.create', s.id))
+    const mine = c.var.who.user.groups
+    const open = all.filter((s) => c.var.who.can('topic.create', s.id) && forum.permissions.isAmong(s.id, mine))
     if (!open.length) return mayNot(c)
     if (open.length === 1) return c.redirect(`/s/${open[0]!.slug}/new`)
     return web.page(c, t('New topic'), (
@@ -89,18 +92,25 @@ export function forumRoutes(app: App, web: Web) {
     const all = await visibleSections(forum, c)
     const below = all.filter((s) => s.parentId === section.id)
     const styles = listStyles(web, c)
+    const moderates = web.moderated(c).includes(section.id)
+    const picking = moderates && c.req.query('pick') !== undefined && topics.length > 0
     const [notes] = await forum.ext.slot('section.header', [section], web.slotContext(c))
     return web.page(c, section.name, (
       <>
-        <Crumbs home={crumbHome()} sections={await parentOf(c, section)} />
+        <Crumbs {...crumbStart(section)} sections={await parentOf(c, section)} />
         <div class="heading">
           <h1 class="by"><SectionIcon section={section} />{section.name}</h1>
-          {(!c.var.who.user || c.var.who.can('topic.create', section.id)) && <a class="button" href={`/s/${section.slug}/new`}>{t('New topic')}</a>}
+          <div class="row">
+            {c.var.who.user && <WatchButton kind="section" id={section.id} on={await watches(sql, c.var.who.user.id, 'section', section.id)} title={t('Hear about new topics here')} />}
+            {(!c.var.who.user || c.var.who.can('topic.create', section.id)) && <a class="button" href={`/s/${section.slug}/new`}>{t('New topic')}</a>}
+          </div>
         </div>
         {section.description && <p class="lead">{section.description}</p>}
         {notes!.length > 0 && <div class="notes">{notes}</div>}
         {below.length > 0 && await sectionList(sql, c, { sections: below, all, style: styles.sections })}
-        {topics.length ? await topicList(forum, c, { topics, style: styles.topics }) : (
+        {picking ? <PickTopics section={section} sections={all.filter((s) => c.var.who.can('topic.create', s.id))} page={page} />
+          : moderates && topics.length > 0 && <p class="meta"><a href={`/s/${section.slug}?pick&page=${page}`} rel="nofollow">{t('Pick several topics')}</a></p>}
+        {topics.length ? await topicList(forum, c, { topics, style: styles.topics, picking }) : (
           <div class="empty-note"><Icon name="talk" /><p>{t('No topics yet.')}{!c.var.who.user || c.var.who.can('topic.create', section.id) ? ` ${t('Start the first one.')}` : ''}</p></div>
         )}
         <Pager path={`/s/${section.slug}`} page={page} pages={q.pageOf(total)} />
@@ -144,6 +154,7 @@ export function forumRoutes(app: App, web: Web) {
     const v = !mayWrite ? null : (written ?? (await startText(c, { topicId: topic.id }, from?.topic.id === topic.id ? from : null)))
     const [first, following] = user ? await Promise.all([firstUnread(sql, user.id, topic.id, reader), follows(sql, user.id, topic.id)]) : [null, false]
     if (user && posts.length) await markRead(sql, user.id, topic.id, posts.at(-1)!.number)
+    const picking = reader.moderator && c.req.query('pick') !== undefined
     const sections = reader.moderator ? (await visibleSections(forum, c)).filter((s) => can('topic.create', s.id)) : []
     const context = web.slotContext(c, topic)
     const texts = posts.map((p) => p.body)
@@ -162,7 +173,7 @@ export function forumRoutes(app: App, web: Web) {
     ])
     return web.page(c, topic.title, (
       <>
-        <Crumbs home={crumbHome()} sections={[...(await parentOf(c, section)), section]} />
+        <Crumbs {...crumbStart(section)} sections={[...(await parentOf(c, section)), section]} />
         <h1>{topic.title}</h1>
         <Tags tags={tags.get(topic.id)} />
         <div class="topic-bar">
@@ -176,7 +187,8 @@ export function forumRoutes(app: App, web: Web) {
           )}
           {v && <a class="button" href="#reply"><Icon name="reply" />{t('Reply')}</a>}
         </div>
-        {reader.moderator && <TopicTools topic={topic} sections={sections} />}
+        {picking ? <PickPosts topic={topic} sections={sections} path={q.topicPath(topic)} page={page} />
+          : reader.moderator && <TopicTools topic={topic} sections={sections} pick={`${q.topicPath(topic)}?pick&page=${page}`} />}
         {headers[0]!.length > 0 && <div class="notes">{headers[0]}</div>}
         <div class="posts" data-live={page === pages ? `topic=${topic.id}` : undefined} data-new={t('New replies')}>
         {posts.map((p, i) => (
@@ -184,7 +196,7 @@ export function forumRoutes(app: App, web: Web) {
           {first !== null && first > 1 && p.number === first && <p class="since">{t('New since your last visit')}</p>}
           <article class="post" id={`post-${p.number}`}>
             <header>
-              <span class="by"><Avatar name={p.author} src={p.avatar} /><Author name={p.author} />{p.authorId && titles.has(p.authorId) && <span class="tag">{titles.get(p.authorId)}</span>}{beside[i]}<StateTag state={p.number === 1 ? topic.state : p.state} /></span>
+              <span class="by">{picking && <Pick id={p.id} label={`${p.author ?? t('Deleted member')}, ${p.number}`} />}<Avatar name={p.author} src={p.avatar} /><Author name={p.author} />{p.authorId && titles.has(p.authorId) && <span class="tag">{titles.get(p.authorId)}</span>}{beside[i]}<StateTag state={p.number === 1 ? topic.state : p.state} /></span>
               <span class="meta">
                 {p.editedAt && <>{t('Edited')} <Time at={p.editedAt} /> · </>}<a href={`/posts/${p.id}`}><Time at={p.createdAt} /></a>
               </span>
@@ -251,14 +263,6 @@ export function forumRoutes(app: App, web: Web) {
     const f = await web.form(c)
     await setSaved(sql, user.id, found.post.id, f.get('save') === 'yes')
     return c.redirect(f.get('back') === 'saved' ? '/saved' : q.postPath(found.topic, found.post.number), 303)
-  })
-
-  app.post(`/t/:id${ID}/follow`, async (c) => {
-    const { user } = c.var.who
-    const found = user && (await visibleTopic(forum, c, c.req.param('id')))
-    if (!user || !found) return web.notFound(c)
-    await setFollow(sql, user.id, found.topic.id, (await web.form(c)).get('follow') === 'yes')
-    return c.redirect(q.topicPath(found.topic), 303)
   })
 
   // The admin's own pages

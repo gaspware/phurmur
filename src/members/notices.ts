@@ -8,8 +8,9 @@ import { othersIn, findConversation, toMail } from '../messages/queries.ts'
 import { ignoredBy } from './ignores.ts'
 import { cutLine, replyAddress } from './mail-in.ts'
 import { postPath, type Post, type Topic } from '../forum/queries.ts'
+import { isAbout, watchersOf } from '../forum/watching.tsx'
 
-export type Kind = 'reply' | 'mention' | 'quote' | 'approved' | 'extension' | 'group'
+export type Kind = 'reply' | 'topic' | 'mention' | 'quote' | 'approved' | 'extension' | 'group'
 export type Notice = {
   id: string; kind: Kind; actor: string | null; replies: number; createdAt: Date; seen: boolean
   topicId: string | null; title: string | null; number: number | null; text: string | null; path: string | null
@@ -39,6 +40,7 @@ export function noticeText(n: Notice): string {
     case 'approved': return n.number === 1 ? t('Your topic “{title}” was approved', values) : t('Your reply in “{title}” was approved', values)
     case 'extension': return n.text ?? ''
     case 'group': return t('You are now in the group “{name}”. Thank you for being here!', { name: n.text ?? '' })
+    case 'topic': return t('{name} started “{title}”', values)
     case 'reply': return n.replies === 1 ? t('{name} replied in “{title}”', values) : t('{n} new replies in “{title}”', values)
   }
 }
@@ -68,11 +70,13 @@ export class Notices {
     const old = before === undefined ? { names: [], quoted: [] } : addressed(before)
     const fresh = (list: string[], had: string[]) => list.filter((x) => !had.includes(x)).slice(0, 20)
     const kinds = new Map<string, Kind>()
+    if (before === undefined && post.number === 1) for (const id of await watchersOf(sql, topic.id)) kinds.set(id, 'topic')
     if (before === undefined && post.number > 1) {
       for (const { id } of await sql<{ id: string }[]>`SELECT user_id AS id FROM follows WHERE topic_id = ${topic.id}`) kinds.set(id, 'reply')
     }
     const names = fresh(now.names, old.names)
-    if (names.length) for (const { id } of await sql<{ id: string }[]>`SELECT id FROM users WHERE lower(username) = ANY (${names})`) kinds.set(id, 'mention')
+    if (names.length) for (const { id } of await sql<{ id: string }[]>`SELECT id FROM users WHERE lower(username) = ANY (${names})
+      UNION SELECT user_id FROM old_usernames WHERE username = ANY (${names})`) kinds.set(id, 'mention')
     const quoted = fresh(now.quoted, old.quoted)
     // Only posts in this topic, so a made-up quote of something elsewhere tells nobody.
     if (quoted.length) for (const { id } of await sql<{ id: string }[]>`
@@ -80,7 +84,7 @@ export class Notices {
     if (post.authorId) for (const id of [post.authorId, ...(await ignoredBy(sql, post.authorId))]) kinds.delete(id)
     if (!kinds.size) return
     const allowed = await this.#allowed([...kinds.keys()], topic.sectionId)
-    for (const kind of ['reply', 'mention', 'quote'] as const) await this.#add(kind, [...kinds].filter(([id, k]) => k === kind && allowed.has(id)).map(([id]) => id), topic, post)
+    for (const kind of ['reply', 'topic', 'mention', 'quote'] as const) await this.#add(kind, [...kinds].filter(([id, k]) => k === kind && allowed.has(id)).map(([id]) => id), topic, post)
   }
 
   approved = (topic: Topic, post: Post) => (post.authorId ? this.#add('approved', [post.authorId], topic, post) : undefined)
@@ -166,17 +170,18 @@ export class Notices {
   /** The "notices" job. Each message becomes a job of its own, so one bad address doesn't send the others twice. */
   async mail({ ids }: { ids: string[] }) {
     const { sql, settings, config, vault } = this.forum
-    const rows = await sql<(Notice & { userId: string; email: string; language: string | null; about: string; sectionId: string; body: string })[]>`
-      SELECT ${columns(sql)}, n.user_id AS "userId", u.email, u.language, u.email_about AS about, t.section_id AS "sectionId", p.body
+    const rows = await sql<(Notice & { userId: string; email: string; language: string | null; about: string; sectionId: string; body: string; watch: string | null })[]>`
+      SELECT ${columns(sql)}, n.user_id AS "userId", u.email, u.language, u.email_about AS about, t.section_id AS "sectionId", p.body,
+        CASE WHEN n.kind = 'topic' THEN (SELECT w.id FROM watches w WHERE w.user_id = n.user_id AND ${isAbout(sql)} ORDER BY w.id LIMIT 1) END AS watch
       FROM ${joined(sql)} JOIN users u ON u.id = n.user_id
       WHERE n.id = ANY (${ids}::bigint[]) AND n.seen_at IS NULL AND u.email_about <> 'none' AND t.state = 'shown' AND p.state = 'shown'`
     if (!rows.length) return
     const allowed = await this.#allowed(rows.map((r) => r.userId), rows[0]!.sectionId)
     const { name } = settings.all
     for (const n of rows) {
-      if (!allowed.has(n.userId) || (n.about === 'mentions' && n.kind === 'reply')) continue
+      if (!allowed.has(n.userId) || (n.about === 'mentions' && (n.kind === 'reply' || n.kind === 'topic'))) continue
       await inLanguage(n.language, () => {
-        const stop = `${config.origin}/unsubscribe/${unsubscribeToken(vault, { user: n.userId, topic: n.kind === 'reply' ? n.topicId : null })}`
+        const stop = `${config.origin}/unsubscribe/${unsubscribeToken(vault, { user: n.userId, topic: n.kind === 'reply' ? n.topicId : null, watch: n.watch ?? undefined })}`
         const body = withoutSpoilers(n.body, `(${t('Hidden text')})`)
         const start = body.length > 1500 ? `${body.slice(0, 1500)}…` : body
         const text = start.replaceAll('](/', `](${config.origin}/`)
@@ -186,7 +191,8 @@ export class Notices {
           subject: `[${name}] ${noticeText(n)}`.replace(/\s+/g, ' '),
           text: [
             ...(replyTo ? [cutLine()] : []), `${noticeText(n)}:`, ...(n.kind === 'approved' ? [] : [text]), t('Read it on {name}: {url}', { name, url: config.origin + noticePath(n) }),
-            ...(replyTo ? [t('You can also answer this email. Everyone in the topic sees what you write.')] : []), '—', n.kind === 'reply' ? t('You get this because you follow the topic. Stop: {url}', { url: stop }) : t('Stop these messages: {url}', { url: stop }),
+            ...(replyTo ? [t('You can also answer this email. Everyone in the topic sees what you write.')] : []), '—', n.kind === 'reply' ? t('You get this because you follow the topic. Stop: {url}', { url: stop })
+              : n.watch ? t('You get this because you follow the section, the tag or the member. Stop: {url}', { url: stop }) : t('Stop these messages: {url}', { url: stop }),
           ].join('\n\n'),
           unsubscribe: stop,
         })
@@ -195,17 +201,18 @@ export class Notices {
   }
 }
 
-type Stop = { user: string; topic: string | null; summary?: boolean }
+/** watch is the id of a section, tag or member someone follows, in watches. */
+type Stop = { user: string; topic: string | null; summary?: boolean; watch?: string }
 /** A link that works without signing in, and only for stopping messages. */
 export const unsubscribeToken = (vault: Forum['vault'], stop: Stop) => Buffer.from(vault.seal(JSON.stringify(stop)), 'base64').toString('base64url')
 export function readUnsubscribe(vault: Forum['vault'], token: string): Stop | null {
   try {
-    const { user, topic, summary } = JSON.parse(vault.open(Buffer.from(token, 'base64url').toString('base64')))
-    return typeof user === 'string' ? { user, topic, summary } : null
+    const { user, topic, summary, watch } = JSON.parse(vault.open(Buffer.from(token, 'base64url').toString('base64')))
+    return typeof user === 'string' ? { user, topic, summary, watch } : null
   } catch {
     return null
   }
 }
-export const unsubscribe = (db: Db, { user, topic, summary }: Stop) => (summary ? db`UPDATE users SET summary = 'none' WHERE id = ${user}` : topic
+export const unsubscribe = (db: Db, { user, topic, summary, watch }: Stop) => (watch ? db`DELETE FROM watches WHERE user_id = ${user} AND id = ${watch}` : summary ? db`UPDATE users SET summary = 'none' WHERE id = ${user}` : topic
   ? db`DELETE FROM follows WHERE user_id = ${user} AND topic_id = ${topic}`
   : db`UPDATE users SET email_about = 'none', summary = 'none' WHERE id = ${user}`)

@@ -6,6 +6,7 @@ import { mailReady } from '../core/mail.ts'
 import { MAX_AVATAR } from '../core/uploads.ts'
 import { listIgnored, mayBeIgnored, setIgnored } from './ignores.ts'
 import { findTopics, listSections, topicPath } from '../forum/queries.ts'
+import { WatchButton, watches } from '../forum/watching.tsx'
 import type { App, C, Web } from '../web/context.tsx'
 import { listWarnings } from '../moderation/queries.ts'
 import { Icon } from '../web/icons.tsx'
@@ -15,10 +16,11 @@ import { deleteMember, exportMember } from './data.ts'
 import { countDevices } from './devices.ts'
 import * as outside from './outside.ts'
 import {
-  createToken, createUser, endSession, findAccount, findMember, findToken, setPassword, takeToken, usernameTaken,
+  createToken, createUser, endSession, findAccount, findMember, findRenamed, findToken, setPassword, takeToken, usernameTaken,
   validEmail, validPassword, validUsername, suggestMembers, type Account,
 } from './queries.ts'
 import { PasskeyButton, securityRoutes } from './security.tsx'
+import { isAnswer } from './spam.ts'
 import { credentialProblem } from './setup.tsx'
 
 export function memberRoutes(app: App, web: Web) {
@@ -98,16 +100,25 @@ export function memberRoutes(app: App, web: Web) {
 
   // Signing up with email
 
-  const signUpPage = (c: C, v: Record<string, string> = {}, problem?: string) =>
-    formPage(c, t('Create an account'), problem, (
+  const signUpPage = (c: C, v: Record<string, string> = {}, problem?: string) => {
+    const { signUpQuestions } = settings()
+    const asked = Math.floor(Math.random() * signUpQuestions.length)
+    return formPage(c, t('Create an account'), problem, (
       <>
         <Field name="username" label={t('Username')} value={v.username} required maxlength={30} autocomplete="username" help={t('Everyone can see it.')} />
         <Field name="email" label={t('Email')} value={v.email} type="email" required maxlength={254} autocomplete="email" help={t('Only the admins can see it.')} />
         <NewPassword />
+        {signUpQuestions.length > 0 && (
+          <>
+            <input type="hidden" name="question" value={asked} />
+            <Field name="answer" label={signUpQuestions[asked]!.question} required maxlength={200} autocomplete="off" help={t('This keeps out programs that send spam.')} />
+          </>
+        )}
         {/* Programs that fill in everything give themselves away here. */}
         <div class="unseen" aria-hidden="true"><label>{t('Leave this empty')} <input name="website" tabindex={-1} autocomplete="off" /></label></div>
       </>
     ), t('Create account'))
+  }
 
   const checkMail = (c: C) => say(c, t('Check your email'), t('We have sent you a message. Open the link in it to continue.'))
 
@@ -118,9 +129,17 @@ export function memberRoutes(app: App, web: Web) {
     const v = { ...f.values('username', 'email'), password: f.keep('password') }
     const problem = credentialProblem(v)
     if (problem) return signUpPage(c, v, problem)
+    const { signUpQuestions } = settings()
+    if (signUpQuestions.length) {
+      if (!web.limits.signIn.take(`question ${web.address(c)}`)) return web.tooMany(c)
+      const asked = /^\d{1,3}$/.test(f.get('question')) ? signUpQuestions[Number(f.get('question'))] : undefined
+      if (!asked || !isAnswer(asked, f.get('answer'))) return signUpPage(c, v, t('That answer isn’t right. Here is another try.'))
+    }
     if (!web.limits.mail.take(web.address(c))) return web.tooMany(c)
     // Nobody's inbox should fill up because many strangers type their address.
     if (f.get('website') || !web.limits.mail.take(`to ${v.email.toLowerCase()}`)) return checkMail(c)
+    const refused = await forum.spam.refuses(v.email, web.ip(c))
+    if (refused) return signUpPage(c, v, refused)
     const existing = await findAccount(sql, { email: v.email })
     if (existing?.confirmed) {
       // The page says the same as for a new address and takes as long, so it doesn't reveal who is a member.
@@ -256,6 +275,8 @@ export function memberRoutes(app: App, web: Web) {
     if (existing?.confirmed) {
       return web.message(c, 400, t('You already have an account'), t('Sign in with your password, then connect {service} under Account.', { service: outsideLabel() }))
     }
+    const refused = await forum.spam.refuses(who.email, web.ip(c))
+    if (refused) return web.message(c, 400, t('Signing in failed'), refused)
     const token = await createToken(sql, 'outside', 30, null, { ...who, next: attempt.next })
     web.cookie.set(c, 'join', token, 1800)
     return c.redirect('/join')
@@ -295,7 +316,7 @@ export function memberRoutes(app: App, web: Web) {
   // Your own account
 
   const emails = () => [
-    ['all', t('about replies in topics I follow, mentions and quotes')], ['mentions', t('only when someone mentions or quotes me')], ['none', t('never')],
+    ['all', t('about what I follow, mentions and quotes')], ['mentions', t('only when someone mentions or quotes me')], ['none', t('never')],
   ] as const
   const summaries = () => [['none', t('never')], ['daily', t('every day')], ['weekly', t('every week')]] as const
   const accountPage = async (c: C, problem?: string, notice?: string) => {
@@ -308,6 +329,7 @@ export function memberRoutes(app: App, web: Web) {
         <Problem text={problem} />
         <Notice text={notice} />
         <p>{t('Signed in as {username}, with {email}.', { username: user.username, email: user.email })}</p>
+        <p><a href="/account/username">{t('Change username')}</a> · <a href="/account/email">{t('Change email address')}</a></p>
         {warnings.length > 0 && (
           <>
             <h2>{t('Warnings')}</h2>
@@ -315,7 +337,7 @@ export function memberRoutes(app: App, web: Web) {
             {user.warnings > 0 && <form method="post" action="/account/warnings"><button class="button">{t('I have read this')}</button></form>}
           </>
         )}
-        <p><a href="/drafts">{t('Your drafts')}</a> · <a href="/saved">{t('Saved posts')}</a></p>
+        <p><a href="/drafts">{t('Your drafts')}</a> · <a href="/saved">{t('Saved posts')}</a> · <a href="/following">{t('What you follow')}</a></p>
         <h2>{t('Picture')}</h2>
         <div class="row">
           <Avatar name={user.username} src={user.avatar} />
@@ -547,11 +569,14 @@ export function memberRoutes(app: App, web: Web) {
 
   app.get('/u/:username', async (c) => {
     const member = await findMember(sql, { username: c.req.param('username') })
-    if (!member) return web.notFound(c)
+    if (!member) {
+      const now = await findRenamed(sql, c.req.param('username'))
+      return now ? c.redirect(`/u/${encodeURIComponent(now)}`) : web.notFound(c)
+    }
     const visible = (await listSections(sql)).filter((s) => c.var.who.can('section.view', s.id)).map((s) => s.id)
     const topics = await findTopics(sql, { sections: visible, authorId: member.id, limit: 10 })
     const added = await sql<{ groupId: string }[]>`SELECT group_id AS "groupId" FROM user_groups WHERE user_id = ${member.id}`
-    const groups = forum.permissions.groupsOf(added.map((g) => g.groupId)).filter((g) => g.system !== 'members')
+    const groups = forum.permissions.groupsOf(added.map((g) => g.groupId)).filter((g) => g.system !== 'members' && !g.spaceId)
     const { user } = c.var.who
     const ignored = !!user && (await listIgnored(sql, user.id)).some((x) => x.id === member.id)
     const mayIgnore = ignored || (!!user && user.id !== member.id && (await mayBeIgnored(forum, member.id)))
@@ -564,12 +589,17 @@ export function memberRoutes(app: App, web: Web) {
         </p>
         {extra}
         {c.var.who.can('members.warn') && c.var.who.user!.id !== member.id && <p><a href={`/u/${encodeURIComponent(member.username)}/moderate`}>{t('Warn or suspend')}</a></p>}
-        {user && user.id !== member.id && c.var.who.can('message.send') && <p><a class="button" href={`/messages/new?to=${encodeURIComponent(member.username)}`}><Icon name="mail" />{t('Send a message')}</a></p>}
-        {mayIgnore && (
-          <form method="post" action={`/u/${encodeURIComponent(member.username)}/ignore`}>
-            {ignored ? <p>{t('You ignore {name}. Their topics stay out of your lists, their posts are folded, and you get no notifications about them.', { name: member.username })}</p> : null}
-            <button class="button quiet" name="ignore" value={ignored ? 'no' : 'yes'} title={ignored ? undefined : t('You see less of what they write. They aren’t told.')}>{ignored ? t('Stop ignoring') : t('Ignore')}</button>
-          </form>
+        {ignored && <p>{t('You ignore {name}. Their topics stay out of your lists, their posts are folded, and you get no notifications about them.', { name: member.username })}</p>}
+        {user && user.id !== member.id && (
+          <div class="row">
+            {c.var.who.can('message.send') && <a class="button" href={`/messages/new?to=${encodeURIComponent(member.username)}`}><Icon name="mail" />{t('Send a message')}</a>}
+            {!ignored && <WatchButton kind="member" id={member.id} on={await watches(sql, user.id, 'member', member.id)} title={t('Hear about topics they start')} />}
+            {mayIgnore && (
+              <form method="post" action={`/u/${encodeURIComponent(member.username)}/ignore`}>
+                <button class="button quiet" name="ignore" value={ignored ? 'no' : 'yes'} title={ignored ? undefined : t('You see less of what they write. They aren’t told.')}>{ignored ? t('Stop ignoring') : t('Ignore')}</button>
+              </form>
+            )}
+          </div>
         )}
         <h2>{t('Latest topics')}</h2>
         {topics.length ? <ul>{topics.map((x) => <li><a href={topicPath(x)}>{x.title}</a></li>)}</ul> : <p>{t('None yet.')}</p>}

@@ -1,5 +1,6 @@
 import type { Db } from '../db/client.ts'
 import { setMainLanguage } from './i18n.ts'
+import type { Question } from '../members/spam.ts'
 import type { Release } from './updates.ts'
 import type { Vault } from './crypto.ts'
 
@@ -43,6 +44,14 @@ export type Settings = {
   newcomerPerHour: number
   /** Posts with one of these wait for a moderator. */
   heldWords: string[]
+  /** One of these is asked when someone signs up with an email address. */
+  signUpQuestions: Question[]
+  /** Addresses at these, and at what is below them, can't sign up. */
+  blockedDomains: string[]
+  /** Asks stopforumspam.org about everyone who signs up. */
+  checkSpammers: boolean
+  /** Members can change their own username. */
+  renames: boolean
   /** Makes a backup every day, and keeps the newest three. */
   dailyBackup: boolean
   /** Looks for new versions of Phurmur every day. */
@@ -68,6 +77,7 @@ export type Settings = {
 const defaults: Settings = {
   name: 'Phurmur', language: 'en', logo: '', theme: 'starter', headerLinks: [], footerLinks: [],
   signUp: false, approveFirst: 1, newcomerLinks: 1, newcomerPerHour: 5, heldWords: [],
+  signUpQuestions: [], blockedDomains: [], checkSpammers: false, renames: true,
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
   inHost: '', inPort: 995, inUser: '', inPassword: '', inAddress: '', pushKeys: '', icon: '',
   oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false, staffTwoStep: false,

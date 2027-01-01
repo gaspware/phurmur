@@ -3,7 +3,8 @@ import type { Forum } from '../core/forum.ts'
 import { inLanguage, t } from '../core/i18n.ts'
 import type { Member } from '../extensions/api.ts'
 import { topicPath } from '../forum/queries.ts'
-import { log, recount } from '../moderation/queries.ts'
+import { log, memberActions, recount } from '../moderation/queries.ts'
+import { blockEmail } from './spam.ts'
 
 /** Everything the forum knows about a member, for that member. Other people's names stay out, except of those they chose to ignore. */
 async function collect(forum: Forum, member: Member) {
@@ -22,12 +23,15 @@ async function collect(forum: Forum, member: Member) {
   return {
     forum: config.origin, made_at: new Date(),
     profile,
+    earlier_usernames: await sql`SELECT username, changed_at FROM old_usernames WHERE user_id = ${id} ORDER BY changed_at`,
     groups: (await sql<{ name: string }[]>`SELECT g.name FROM user_groups JOIN groups g ON g.id = group_id WHERE user_id = ${id} ORDER BY g.id`).map((g) => g.name),
     outside_accounts: await sql`SELECT issuer, subject, created_at FROM outside_accounts WHERE user_id = ${id}`,
     signed_in: await sql`SELECT created_at, expires_at FROM sessions WHERE user_id = ${id} ORDER BY created_at`,
     posts: posts.map(({ topicId, ...p }) => ({ address: `${config.origin}${topicPath({ id: topicId, title: p.title })}`, ...p })),
     drafts: await sql`SELECT title, tags, body, updated_at FROM drafts WHERE user_id = ${id} ORDER BY id`,
     follows: await sql`SELECT t.id AS topic, t.title, f.created_at FROM follows f JOIN topics t ON t.id = f.topic_id WHERE f.user_id = ${id} AND t.state = 'shown' ORDER BY t.id`,
+    follows_more: await sql`SELECT s.name AS section, g.name AS tag, m.username AS member, w.created_at FROM watches w LEFT JOIN sections s ON s.id = w.section_id
+      LEFT JOIN tags g ON g.id = w.tag_id LEFT JOIN users m ON m.id = w.member_id WHERE w.user_id = ${id} ORDER BY w.id`,
     saved_posts: await sql`SELECT v.post_id AS post, v.created_at FROM saved_posts v JOIN posts p ON p.id = v.post_id JOIN topics t ON t.id = p.topic_id
       WHERE v.user_id = ${id} AND p.state = 'shown' AND t.state = 'shown' ORDER BY v.created_at`,
     ignored_members: await sql`SELECT u.username, i.created_at FROM ignores i JOIN users u ON u.id = i.ignored_id WHERE i.user_id = ${id} ORDER BY i.created_at`,
@@ -85,9 +89,9 @@ export async function exportMember(forum: Forum, member: Member): Promise<Readab
 
 /**
  * Deletes an account. What the member wrote stays without a name, or goes too when posts is true. A topic others
- * answered stays, with its first post emptied. False when this is the only admin.
+ * answered stays, with its first post emptied, unless it is spam. Then the address can't sign up again either. False when this is the only admin.
  */
-export async function deleteMember(forum: Forum, member: Member, { posts, actorId }: { posts: boolean; actorId?: string }): Promise<boolean> {
+export async function deleteMember(forum: Forum, member: Member, { posts, actorId, spam = false }: { posts: boolean; actorId?: string; spam?: boolean }): Promise<boolean> {
   const { id } = member
   // What stays is for everyone, so it is in the language of the forum.
   const done = await inLanguage(null, () => forum.sql.begin(async (tx) => {
@@ -99,7 +103,7 @@ export async function deleteMember(forum: Forum, member: Member, { posts, actorI
     if (!user) return true
     if (posts) {
       const alone = await tx<{ id: string }[]>`SELECT id FROM topics t WHERE author_id = ${id}
-        AND NOT EXISTS (SELECT 1 FROM posts WHERE topic_id = t.id AND author_id IS DISTINCT FROM ${id})`
+        AND (${spam} OR NOT EXISTS (SELECT 1 FROM posts WHERE topic_id = t.id AND author_id IS DISTINCT FROM ${id}))`
       const ids = alone.map((x) => x.id)
       await tx`UPDATE moderation_log SET subject = ${t('a deleted topic')}, detail = '' WHERE topic_id = ANY (${ids}::bigint[])`
       await tx`DELETE FROM topics WHERE id = ANY (${ids}::bigint[])`
@@ -111,7 +115,8 @@ export async function deleteMember(forum: Forum, member: Member, { posts, actorI
     await tx`DELETE FROM post_edits e USING posts p WHERE p.id = e.post_id AND p.author_id = ${id}`
     await tx`DELETE FROM post_uploads u USING posts p WHERE p.id = u.post_id AND p.author_id = ${id} AND strpos(p.body, u.file) = 0`
     await tx`DELETE FROM jobs WHERE name = 'mail' AND lower(data->>'to') = lower(${user.email})`
-    await tx`UPDATE moderation_log SET subject = ${t('a deleted member')}, detail = '' WHERE user_id = ${id} AND action IN ('warn', 'suspend', 'unsuspend', 'dismiss-message', 'two-step-off')`
+    await tx`UPDATE moderation_log SET subject = ${t('a deleted member')}, detail = '' WHERE user_id = ${id} AND action = ANY (${memberActions})`
+    if (spam) await blockEmail(tx, user.email)
     await tx`DELETE FROM users WHERE id = ${id}`
     if (actorId) await log(tx, { actorId, action: 'remove', subject: t('a member'), detail: posts ? t('with everything they wrote') : '' })
     return true

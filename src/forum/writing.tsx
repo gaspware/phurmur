@@ -188,7 +188,7 @@ export function createWriting(web: Web) {
 }
 export type Writing = ReturnType<typeof createWriting>
 
-export function writingRoutes(app: App, web: Web, { mayNot, check, checkTags, addFile, handle, startText, WriteForm }: Writing, crumbHome: () => string) {
+export function writingRoutes(app: App, web: Web, { mayNot, check, checkTags, addFile, handle, startText, WriteForm }: Writing, crumbStart: (section: q.Section) => { home: string; label?: string }) {
   const { forum } = web
   const { sql } = forum
 
@@ -196,7 +196,7 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, checkTags, ad
 
   const newTopicPage = (c: C, section: q.Section, v: Written) => web.page(c, t('New topic'), (
     <>
-      <Crumbs home={crumbHome()} sections={[section]} />
+      <Crumbs {...crumbStart(section)} sections={[section]} />
       <h1>{t('New topic')}</h1>
       <WriteForm c={c} v={v} title label={t('Message')} button={t('Post topic')} place={{ sectionId: section.id }} />
     </>
@@ -235,7 +235,7 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, checkTags, ad
   type Editable = NonNullable<Awaited<ReturnType<typeof findEditable>>>
   const editPage = (c: C, { topic, post, section }: Editable, v: Written) => web.page(c, t('Edit'), (
     <>
-      <Crumbs home={crumbHome()} sections={[section]} />
+      <Crumbs {...crumbStart(section)} sections={[section]} />
       <h1>{post.number === 1 ? t('Edit topic') : t('Edit reply')}</h1>
       <p class="meta"><a href={q.postPath(topic, post.number)}>{t('Back to the topic')}</a></p>
       <WriteForm c={c} v={v} title={post.number === 1} label={t('Message')} button={t('Save')} place={null} />

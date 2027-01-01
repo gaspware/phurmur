@@ -13,7 +13,7 @@ export default async function (phurmur) {
     isOn(topic) && !!member && (topic.authorId === member.id || can('mark-any', topic.sectionId))
 
   const answerOf = async (topicId) => {
-    const [row] = await sql`SELECT a.post_id AS "postId", p.number FROM answers a JOIN posts p ON p.id = a.post_id AND p.state = 'shown' WHERE a.topic_id = ${topicId}`
+    const [row] = await sql`SELECT a.post_id AS "postId", p.number FROM answers a JOIN posts p ON p.id = a.post_id AND p.topic_id = a.topic_id AND p.state = 'shown' WHERE a.topic_id = ${topicId}`
     return row
   }
 

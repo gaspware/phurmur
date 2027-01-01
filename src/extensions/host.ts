@@ -14,10 +14,11 @@ import { findMember, membersOf } from '../members/queries.ts'
 import { checkPost } from '../moderation/check.ts'
 import type { FromMarketplace, Origin } from '../marketplace/marketplace.ts'
 import { log as logModeration } from '../moderation/queries.ts'
-import type { BlockContext, CheckResult, Events, ExtensionApi, Html, Member, RouteRequest, RouteResult, Setup, SlotContext, Slots } from './api.ts'
+import type { BlockContext, CheckResult, Events, ExtensionApi, Html, Member, RouteRequest, RouteResult, Section, Setup, SlotContext, Slots } from './api.ts'
 import { personHtml } from '../web/parts.tsx'
 import { parseManifest, type Capability, type Manifest } from './manifest.ts'
 import { unpack } from './package.ts'
+import { createSpaces } from './spaces.ts'
 
 type Row = {
   id: string; version: string; folder: string | null; enabled: boolean
@@ -41,6 +42,7 @@ type Loaded = {
   permissions: PermissionDef[]
   routes: Route[]
   links: Parameters<ExtensionApi['link']>[0][]
+  home?: { label: string; path: string }
   jobs: Map<string, (data: any) => unknown>
   schedules: { name: string; minutes: number; run: () => unknown }[]
   stop: (() => unknown)[]
@@ -376,12 +378,20 @@ export class ExtensionHost {
         },
       },
       sections: { list: async () => q.listSections(forum.sql) },
+      get spaces() {
+        need('spaces')
+        return {
+          ...createSpaces(forum, id),
+          home: (def: { label: string; path: string }) => void (x.home = def),
+          url: (section: Section) => `/s/${section.slug}`,
+        }
+      },
       members: {
         get: (memberId) => findMember(forum.sql, { id: memberId }),
         find: (username) => findMember(forum.sql, { username }),
         who: (permission, sectionId) => {
           const name = this.permissionName(id, permission)
-          return membersOf(forum.sql, forum.permissions.groups.filter((g) => forum.permissions.groupCan(g, name, sectionId)))
+          return membersOf(forum.sql, forum.permissions.groupsIn(sectionId).filter((g) => forum.permissions.groupCan(g, name, sectionId)))
         },
         can: async (memberId, permission, sectionId) => {
           const rows = await forum.sql<{ group: string | null }[]>`
@@ -522,13 +532,19 @@ export class ExtensionHost {
   }
 
   /** The pages extensions added to a menu, for whoever looks. */
-  links = (place: 'admin' | 'moderation', can: (permission: string, sectionId?: string) => boolean) => this.#loaded.flatMap((x) => x.links
+  links = (place: 'admin' | 'moderation' | 'menu', can: (permission: string, sectionId?: string) => boolean) => this.#loaded.flatMap((x) => x.links
     .filter((l) => {
       if (l.place !== place) return false
       const name = l.permission && this.permissionName(x.manifest.id, l.permission)
       return !name || can(name) || this.forum.permissions.sections.some((section) => can(name, section))
     })
     .map((l) => ({ extension: x.manifest.id, href: `/x/${x.manifest.id}/${splitPath(l.path).join('/')}`, label: translator(x.languages).t(l.label) })))
+
+  /** Where the sections of an extension are listed, for the links at the top of each. */
+  spaceHome(id: string) {
+    const x = this.#loaded.find((x) => x.manifest.id === id)
+    return x?.home ? { home: `/x/${id}/${splitPath(x.home.path).join('/')}`, label: translator(x.languages).t(x.home.label) } : null
+  }
 
   findRoute(method: string, id: string, path: string) {
     const parts = splitPath(path)

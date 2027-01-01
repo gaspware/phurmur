@@ -45,6 +45,10 @@ export type Slots = {
   profile: Member
 }
 
+export type SpaceRole = 'member' | 'leader'
+/** A section that an extension made, and how busy it is. */
+export type Space = Section & { view: 'everyone' | 'people'; people: number; topics: number; lastPostAt: Date | null }
+
 /** The person looking at the page. */
 export type Viewer = {
   member: Member | null
@@ -133,8 +137,8 @@ export type ExtensionApi = {
   /** Needs "pages". Addresses are /x/<extension id>/<path>, and :name matches one part. */
   route: (method: 'GET' | 'POST', path: string, handle: (request: RouteRequest) => Awaitable<RouteResult>) => void
   url: (path: string) => string
-  /** Adds one of its pages to the menu for admins or moderators. With a permission, only those who have it, in any section, see the link. */
-  link: (def: { place: 'admin' | 'moderation'; label: string; path: string; permission?: string }) => void
+  /** Adds one of its pages to the menu for admins, for moderators, or for every member under their picture. With a permission, only those who have it, in any section, see the link. */
+  link: (def: { place: 'admin' | 'moderation' | 'menu'; label: string; path: string; permission?: string }) => void
   /** The picture and name of a member, as everywhere on the forum. Takes a post too. */
   person: (who: { username?: string; author?: string | null; avatar: string | null }) => Html
   /** The first words of a text in Markdown, and the address of its first picture, both without what is hidden. */
@@ -163,6 +167,28 @@ export type ExtensionApi = {
     moderated: (input: { post: Post; memberId: string; what: string }) => Promise<void>
   }
   sections: { list: () => Promise<Section[]> }
+  /**
+   * Needs "spaces". Sections that belong to this extension, with members of their own. They aren't in the lists of sections,
+   * so the extension shows where they are. Who is in one may write there, and who leads it also moderates it.
+   * Admins and those who moderate the whole forum get in everywhere.
+   */
+  spaces: {
+    /** The address of the page with all of them, for the links at the top of each. */
+    home: (def: { label: string; path: string }) => void
+    create: (input: { name: string; description?: string; icon?: string; colour?: string; view: 'everyone' | 'people' }) => Promise<Section>
+    update: (id: string, changes: { name?: string; description?: string; icon?: string; colour?: string; view?: 'everyone' | 'people' }) => Promise<void>
+    /** With everything in it, for good. */
+    remove: (id: string) => Promise<void>
+    /** Without checking who may see them. */
+    list: (ids?: string[]) => Promise<Space[]>
+    url: (section: Section) => string
+    /** Those who lead it first. since is when they came. */
+    people: (id: string) => Promise<(Member & { role: SpaceRole; since: Date })[]>
+    /** By the id of the section. */
+    rolesOf: (memberId: string) => Promise<Map<string, SpaceRole>>
+    /** Puts a member in, changes what they are, or takes them out with null. */
+    setRole: (id: string, memberId: string, role: SpaceRole | null) => Promise<void>
+  }
   members: {
     get: (id: string) => Promise<Member | null>
     /** By username, in capitals or not. */

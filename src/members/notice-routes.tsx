@@ -25,8 +25,8 @@ export function noticeRoutes(app: App, web: Web) {
               </li>
             ))}
           </ul>
-        ) : <p>{t('Nothing yet. You hear here about replies in topics you follow, and when someone mentions or quotes you.')}</p>}
-        <p class="meta"><a href="/account">{t('Choose what you also get on your phone or by email')}</a></p>
+        ) : <p>{t('Nothing yet. You hear here about what you follow, and when someone mentions or quotes you.')}</p>}
+        <p class="meta"><a href="/following">{t('What you follow')}</a> · <a href="/account">{t('Choose what you also get on your phone or by email')}</a></p>
       </>
     ))
   })
@@ -52,6 +52,7 @@ export function noticeRoutes(app: App, web: Web) {
       <>
         <h1>{t('Stop messages')}</h1>
         {stop.summary && <form method="post"><p><button class="button">{t('Stop the summaries')}</button></p></form>}
+        {stop.watch && <form method="post"><p><button class="button">{t('Stop these messages')}</button></p></form>}
         {stop.topic && <form method="post"><p><button class="button">{t('Stop following this topic')}</button></p></form>}
         <form method="post" action={`/unsubscribe/${all}`}><p><button class="button quiet">{t('Stop all emails about what is new')}</button></p></form>
       </>
@@ -69,6 +70,6 @@ export function unsubscribeRoute(app: App, web: Web) {
     const stop = n.readUnsubscribe(web.forum.vault, c.req.param('token')!)
     if (!stop) return web.notFound(c)
     await n.unsubscribe(web.forum.sql, stop)
-    return web.message(c, 200, t('Done'), stop.summary ? t('You get no more summaries.') : stop.topic ? t('You no longer follow that topic.') : t('You get no more notifications by email.'))
+    return web.message(c, 200, t('Done'), stop.watch ? t('You no longer follow that.') : stop.summary ? t('You get no more summaries.') : stop.topic ? t('You no longer follow that topic.') : t('You get no more notifications by email.'))
   })
 }

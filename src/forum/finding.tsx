@@ -14,6 +14,7 @@ import * as q from './queries.ts'
 import { firstUnread, listUnread, markAllRead } from './reading.ts'
 import { renderBodies } from './render.ts'
 import { search, toQuery } from './search.ts'
+import { WatchButton, watches } from './watching.tsx'
 
 /** Finding things: search, what is unread, and feeds. */
 export function findingRoutes(app: App, web: Web) {
@@ -45,7 +46,7 @@ export function findingRoutes(app: App, web: Web) {
           <div><label for="author">{t('Written by')}</label><input id="author" name="author" value={author} maxlength={30} /></div>
           <div><label for="section">{t('In')}</label><select id="section" name="section">
             <option value="">{t('All sections')}</option>
-            {visible.map((s) => <option value={s.id} selected={s.id === place}>{s.name}</option>)}
+            {visible.filter((s) => s.id === place || forum.permissions.isAmong(s.id, c.var.who.user?.groups ?? [])).map((s) => <option value={s.id} selected={s.id === place}>{s.name}</option>)}
           </select></div>
           <div><label for="order">{t('Order')}</label><select id="order" name="order">
             <option value="best">{t('Best match')}</option><option value="newest" selected={newest}>{t('Newest')}</option>
@@ -83,7 +84,8 @@ export function findingRoutes(app: App, web: Web) {
     const { user } = c.var.who
     if (!user) return web.toSignIn(c)
     const sections = await visibleSections(forum, c)
-    const topics = await listUnread(sql, user.id, sections.map((s) => s.id), 50)
+    // Not what is new in groups someone isn't in.
+    const topics = await listUnread(sql, user.id, sections.filter((s) => forum.permissions.isAmong(s.id, user.groups)).map((s) => s.id), 50)
     return web.page(c, t('Unread'), (
       <>
         <div class="heading">
@@ -177,7 +179,10 @@ export function findingRoutes(app: App, web: Web) {
     return web.page(c, tag.name, (
       <>
         <nav class="crumbs" aria-label={t('Where you are')}><a href="/tags">{t('All tags')}</a></nav>
-        <h1>{tag.name}</h1>
+        <div class="heading">
+          <h1>{tag.name}</h1>
+          {readerId && <WatchButton kind="tag" id={tag.id} on={await watches(sql, readerId, 'tag', tag.id)} title={t('Hear about new topics with this tag')} />}
+        </div>
         {await topicList(forum, c, { topics, sections: visible, style: listStyles(web, c).topics })}
         <Pager path={tagPath(tag)} page={page} pages={q.pageOf(total)} />
       </>
@@ -190,7 +195,7 @@ export function findingRoutes(app: App, web: Web) {
     const guests = forum.permissions.groupsOf(null)
     return forum.permissions.sections.filter((id) => forum.permissions.can(guests, 'section.view', id))
   }
-  const robots = ['/admin', '/account', '/drafts', '/join', '/moderation', '/new', '/notifications', '/posts/', '/s/*/new', '/saved', '/search', '/sign-in', '/sign-up', '/unread', '/unsubscribe', '/*?*quote=']
+  const robots = ['/admin', '/account', '/drafts', '/following', '/join', '/moderation', '/new', '/notifications', '/posts/', '/s/*/new', '/saved', '/search', '/sign-in', '/sign-up', '/unread', '/unsubscribe', '/*?*quote=']
   app.get('/robots.txt', (c) => {
     c.header('Cache-Control', 'public, max-age=3600')
     return c.text(`User-agent: *\n${robots.map((x) => `Disallow: ${x}\n`).join('')}\nSitemap: ${forum.config.origin}/sitemap.xml\n`)
@@ -222,7 +227,7 @@ ${urls.map(({ path, at }) => html`<url><loc>${forum.config.origin}${path}</loc>$
 
   const feed = async (c: C, section: q.Section | null) => {
     const { origin } = forum.config
-    const open = openSections().filter((id) => !section || id === section.id)
+    const open = openSections().filter((id) => (section ? id === section.id : !forum.permissions.isOwned(id)))
     if (section && !open.length) return web.notFound(c)
     const topics = await q.findTopics(sql, { sections: open, limit: 30 })
     const posts = await q.firstPosts(sql, topics.map((x) => x.id))

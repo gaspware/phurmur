@@ -44,3 +44,24 @@ document.addEventListener('keydown', (e) => {
     show(e.target)
   }
 })
+
+// Picking several topics or posts
+const pickForm = document.querySelector('#picked')
+if (pickForm) {
+  const boxes = [...document.querySelectorAll('input.pick')]
+  const words = pickForm.querySelector('[data-picked]')
+  const all = pickForm.querySelector('[data-pick-all]')
+  const before = words.textContent
+  const count = () => {
+    const n = boxes.filter((x) => x.checked).length
+    words.textContent = n ? words.dataset.picked.replace('{n}', n) : before
+  }
+  all.hidden = false
+  all.addEventListener('click', () => {
+    const on = boxes.some((x) => !x.checked)
+    for (const x of boxes) x.checked = on
+    count()
+  })
+  document.addEventListener('change', (e) => e.target.matches('input.pick') && count())
+  count()
+}

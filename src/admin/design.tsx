@@ -224,7 +224,7 @@ export function designRoutes(app: App, web: Web) {
         <Data value={{
           save: `/admin/layout/${key}`, url: await exampleOf(c, key, page),
           areas: target.areas.map((id) => ({ id, name: names[id] })), layout: blocks.clean(readLayout(layout, target.areas)),
-          types: blocks.describe(), images: await images.list(), sections: (await listSections(sql)).map(({ id, name }) => ({ id, name })), texts: editorTexts(),
+          types: blocks.describe(), images: await images.list(), sections: (await listSections(sql)).filter((s) => !s.extension).map(({ id, name }) => ({ id, name })), texts: editorTexts(),
         }} />
         <script type="module" src={`/layout-editor.js?v=${version}`}></script>
       </>

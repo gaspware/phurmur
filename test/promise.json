@@ -89,7 +89,18 @@
     "class colour-teal": 1,
     "class colour-blue": 1,
     "class colour-purple": 1,
-    "class colour-pink": 1
+    "class colour-pink": 1,
+    "spaces": 1,
+    "spaces.home": 1,
+    "spaces.create": 1,
+    "spaces.update": 1,
+    "spaces.remove": 1,
+    "spaces.list": 1,
+    "spaces.url": 1,
+    "spaces.people": 1,
+    "spaces.rolesOf": 1,
+    "spaces.setRole": 1,
+    "capability spaces": 1
   },
   "themes": {
     "area site.top": 1,

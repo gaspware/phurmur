@@ -2,6 +2,7 @@ import type { Group } from '../core/permissions.ts'
 import { hashPassword, hashToken, newToken } from '../core/crypto.ts'
 import type { Db, Sql } from '../db/client.ts'
 import type { Member } from '../extensions/api.ts'
+import { log } from '../moderation/queries.ts'
 import { hasTwoStep } from './two-step.ts'
 
 export const SESSION_DAYS = 30
@@ -54,7 +55,7 @@ export async function findAccount(db: Db, by: { id: string } | { email: string }
 }
 
 export const usernameTaken = async (db: Db, username: string) =>
-  (await db`SELECT 1 FROM users WHERE lower(username) = lower(${username})`).length > 0
+  (await db`SELECT 1 FROM users WHERE lower(username) = lower(${username}) UNION ALL SELECT 1 FROM old_usernames WHERE username = lower(${username})`).length > 0
 
 /** Creates an account. Null when the username or email was taken in the meantime. */
 export async function createUser(
@@ -63,7 +64,8 @@ export async function createUser(
   const hash = input.password === null ? null : await hashPassword(input.password)
   const [row] = await db<{ id: string }[]>`
     INSERT INTO users (username, email, password_hash, email_confirmed_at)
-    VALUES (${input.username}, ${input.email}, ${hash}, ${input.confirmed ? new Date() : null})
+    SELECT ${input.username}, ${input.email}, ${hash}, ${input.confirmed ? new Date() : null}::timestamptz
+    WHERE NOT EXISTS (SELECT 1 FROM old_usernames WHERE username = lower(${input.username}))
     ON CONFLICT DO NOTHING RETURNING id`
   return row?.id ?? null
 }
@@ -77,6 +79,43 @@ export async function setPassword(sql: Sql, userId: string, password: string) {
     await tx`DELETE FROM tokens WHERE user_id = ${userId}`
   })
 }
+
+// Changing who you are
+
+const RENAME_DAYS = 30
+/** When a member can change their username again. Null: now. */
+export const mayRenameAt = async (db: Db, userId: string) => (await db<{ at: Date | null }[]>`
+  SELECT max(changed_at) + ${RENAME_DAYS} * interval '1 day' AS at FROM old_usernames WHERE user_id = ${userId} HAVING max(changed_at) > now() - ${RENAME_DAYS} * interval '1 day'`)[0]?.at ?? null
+
+/** Gives a member another username, and keeps the old one for them. False when someone else has or had it. */
+export const changeUsername = (sql: Sql, actorId: string, member: { id: string; username: string }, username: string): Promise<boolean> => sql.begin(async (tx) => {
+  if (member.username === username) return true
+  await tx`SELECT pg_advisory_xact_lock(7340003)`
+  const taken = await tx`SELECT 1 FROM users WHERE lower(username) = lower(${username}) AND id <> ${member.id}
+    UNION ALL SELECT 1 FROM old_usernames WHERE username = lower(${username}) AND user_id <> ${member.id}`
+  if (taken.length) return false
+  await tx`UPDATE users SET username = ${username} WHERE id = ${member.id}`
+  if (username.toLowerCase() !== member.username.toLowerCase()) {
+    await tx`DELETE FROM old_usernames WHERE username = lower(${username})`
+    await tx`INSERT INTO old_usernames (username, user_id) VALUES (lower(${member.username}), ${member.id}) ON CONFLICT (username) DO UPDATE SET changed_at = now()`
+  }
+  await log(tx, { actorId, action: 'rename', subject: username, detail: `${member.username} → ${username}`, userId: member.id })
+  return true
+})
+/** The member who used this name before. */
+export const findRenamed = async (db: Db, username: string) => (await db<{ username: string }[]>`
+  SELECT u.username FROM old_usernames o JOIN users u ON u.id = o.user_id WHERE o.username = lower(${username})`)[0]?.username ?? null
+
+/** Gives a member another email address. False when it belongs to someone else. */
+export const changeEmail = (sql: Sql, userId: string, email: string): Promise<boolean> => sql.begin(async (tx) => {
+  // The address is proven, so an unfinished sign-up with it gives way.
+  await tx`DELETE FROM users WHERE lower(email) = lower(${email}) AND email_confirmed_at IS NULL AND id <> ${userId}`
+  if ((await tx`SELECT 1 FROM users WHERE lower(email) = lower(${email}) AND id <> ${userId}`).length) return false
+  await tx`UPDATE users SET email = ${email} WHERE id = ${userId}`
+  // Links that went to the old address stop working.
+  await tx`DELETE FROM tokens WHERE user_id = ${userId} AND purpose IN ('reset', 'email')`
+  return true
+})
 
 // Sessions
 
@@ -116,7 +155,7 @@ export const endSession = (db: Db, token: string) => db`DELETE FROM sessions WHE
 
 // Links that work once
 
-type Purpose = 'confirm' | 'reset' | 'outside' | 'second' | 'passkey'
+type Purpose = 'confirm' | 'reset' | 'outside' | 'second' | 'passkey' | 'email'
 export type Token<T> = { userId: string | null; data: T }
 
 export async function createToken(db: Db, purpose: Purpose, minutes: number, userId: string | null, data: object = {}) {

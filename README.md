@@ -68,7 +68,7 @@ Three come with Phurmur. Turn them on under **Admin → Extensions**:
 - **Reactions**: members answer a post with an emoji. You choose which ones.
 - **Polls**: the person who starts a topic adds a question to vote on.
 
-Gaspware makes four more, each in its own repository: [badges](https://github.com/gaspware/phurmur-badges), [voting](https://github.com/gaspware/phurmur-voting) on answers and suggestions, [articles](https://github.com/gaspware/phurmur-articles), and [assigning topics](https://github.com/gaspware/phurmur-assign) to moderators.
+Gaspware makes five more, each in its own repository: [badges](https://github.com/gaspware/phurmur-badges), [voting](https://github.com/gaspware/phurmur-voting) on answers and suggestions, [articles](https://github.com/gaspware/phurmur-articles), [assigning topics](https://github.com/gaspware/phurmur-assign) to moderators, and [phlocks](https://github.com/gaspware/phurmur-phlocks), small groups with a space of their own.
 
 Find more, and themes, under **Admin → Marketplace**, or install a zip file. An extension from the marketplace is only installed when its checksum is the one the marketplace approved. Once a day Phurmur looks for new and withdrawn versions of what came from there and tells the admins. It never updates by itself. Change the address, or leave it empty to turn this off, at the bottom of that page.
 
@@ -87,7 +87,7 @@ Only the layout editor and the previews need JavaScript. Where it is on, it also
 ## Members
 
 - Write with Markdown, quotes, @mentions, images, other files, hidden text, a preview and drafts. A link with a line to itself shows what is behind it, and videos from YouTube and Vimeo play in the topic. Edit or delete your own posts.
-- Follow topics and get notifications in the forum and, once email is set up, by email. Each message has a link that stops them.
+- Follow topics, sections, tags and members, and get notifications in the forum and, once email is set up, by email. **Account → What you follow** lists them. Each message has a link that stops them.
 - New replies, messages and notifications appear without loading the page again.
 - Under **Account** members can turn on notifications for a phone or computer, also while the forum is closed. This needs HTTPS. On an iPhone the forum has to be on the home screen first.
 - Members can ask for a daily or weekly email with what they haven't read.
@@ -114,13 +114,18 @@ Someone who lost their phone and the codes asks an admin, who can turn it off un
 docker compose exec phurmur node dist/two-step-off.js <username>
 ```
 
+Under **Account** members change their email address and, once every 30 days, their username. The old name keeps leading to them and nobody else can take it. Admins can change both for a member under **Admin → Members**, and turn off changing usernames under **Admin → Moderation**.
+
 Under **Account → Your data** members download everything the forum has about them, or delete their account. Their posts stay without a name unless they choose to delete those too. Admins can do the same for a member under **Admin → Members**. Backups keep deleted data until they are replaced or removed.
 
 ## Moderation
 
 - The first post of each new member waits for a moderator. Change this, and the other spam limits, under **Admin → Moderation**.
 - **Moderation** at the top of the page shows moderators what is waiting, what was reported, and the log.
-- Topics: pin, lock, move, merge and hide. Posts: hide, and show again. Only admins can delete for good.
+- Topics: pin, lock, move, merge and hide. Posts: hide, show again, move to another topic, or split off into a new one. Only admins can delete for good.
+- **Pick several topics** above a list, or **Pick posts** under "Moderate this topic", does something with many at once. So do the boxes in the list of what is waiting.
+- **Spammer** in the menu of a post suspends its author for good, hides everything they wrote, with the topics they started, and deletes their private messages. Admins can delete the account and all of it instead. Then the email address can't sign up again.
+- Against spam accounts: ask a question of your own when someone signs up, block email domains, and refuse people on the list of [stopforumspam.org](https://www.stopforumspam.org). That list gets the network address and a hash of the email address of everyone who signs up, so it is off until you turn it on. All of it is under **Admin → Moderation**.
 - Private messages: moderators see one only when someone in the conversation reports it.
 - Members: warn, or suspend for a time or until someone ends it. They can still read, and they see the reason.
 

@@ -21,9 +21,10 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 15. **0.15 Official extensions** (done), each in its own repository: badges (`phurmur-badges`), voting on answers and suggestions (`phurmur-voting`), articles (`phurmur-articles`), and assigning topics to moderators (`phurmur-assign`). What they needed that the extension API lacked was added to it, so they also test it before it is fixed.
 16. **0.16 Ready to be fixed** (done): a second security review of everything since 0.8, and a test that holds on to what extensions and themes are built on.
 17. **0.17 Drag and drop in the admin pages** (done): sections, also into and out of each other, blocks in the layout, and the links in the header and footer. With a mouse or a finger, and with the buttons as before.
-18. **1.0.0**: the extension API and theme format are fixed.
+18. **0.18 The most wanted** (done): following sections, tags and members, more protection against spam accounts, changing the email address and username, moving posts to another topic or a new one, and doing something with many topics or posts at once. Extensions can make sections of their own with members in them, which `phurmur-phlocks` needs.
+19. **1.0.0**: the extension API and theme format are fixed.
 
-As extensions in their own repositories, and not needed for 1.0.0: live chat, wiki posts, AI summaries and translation, calendar, media gallery, clubs.
+As extensions in their own repositories, and not needed for 1.0.0: live chat, wiki posts, AI summaries and translation, calendar, media gallery. Clubs are being made as `phurmur-phlocks`.
 
 Later: paid extensions, import from other forum software.
 
@@ -84,7 +85,13 @@ Later: paid extensions, import from other forum software.
 - **Changes are kept apart from the theme**, so updating or switching a theme loses nothing.
 - **Layouts go around the forum's content**, never through it. The sign-in links and the content have a fixed place.
 - **The admin pages don't use the theme**, so a broken design can always be undone.
-- **Hidden is not deleted.** Moderators hide. Only admins delete for good, and the log keeps what happened.
+- **Hidden is not deleted.** Moderators hide. Only admins delete for good, and the log keeps what happened. The private messages of a spammer are the exception: they can't be hidden, so they are deleted.
+- **Following a section, tag or member tells about new topics only.** Every reply in a busy section would be too much. Someone who follows several of them hears about a topic once.
+- **Who is in an extension's section is a group**, so every check, list and notification that knows groups knows it too. General rules don't count there, or a group that may see every section would see private ones.
+- **An old username stays with its member**, so links and mentions keep working and nobody can pretend to be them.
+- **A new email address counts when the link sent to it is opened**, and the old address is told.
+- **No puzzles at sign-up.** A question that the community's own people can answer keeps programs out without sending anyone's data to another company. The list of known spammers does send something, so it is off until the admin wants it. When the list doesn't answer, people can still join.
+- **Picking several things is a page of its own**, with a box for each. It works without JavaScript, and nobody else's page gets heavier.
 - **Hidden and waiting posts keep their number**, so links to other posts never change because of them.
 - **Extensions see only what is shown**, and hear about a waiting post when it is approved.
 - **Images are named after their contents**, so a theme can carry them to another forum without clashes.

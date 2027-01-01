@@ -7,7 +7,9 @@ import { listSections, findSection, slugify, type SectionSummary } from '../foru
 import { NEWCOMER_POSTS } from '../moderation/check.ts'
 import { updateLevels, usualLevels } from '../members/levels.ts'
 import { deleteMember } from '../members/data.ts'
-import { findAccount } from '../members/queries.ts'
+import { changeEmail, changeUsername, findAccount, validEmail, validUsername } from '../members/queries.ts'
+import { tellChange } from '../members/security.tsx'
+import { formatQuestions, parseQuestions } from '../members/spam.ts'
 import { needsSecond, removeWay } from '../members/two-step.ts'
 import { log } from '../moderation/queries.ts'
 import { callbackUrl, findIssuer, outsideReady } from '../members/outside.ts'
@@ -85,14 +87,14 @@ export function adminRoutes(app: App, web: Web) {
     red: t('Red'), orange: t('Orange'), yellow: t('Yellow'), green: t('Green'), teal: t('Teal'), blue: t('Blue'), purple: t('Purple'), pink: t('Pink'),
   })
 
-  const SectionFields = ({ v, sections, self }: { v: Record<string, string>; sections: { id: string; name: string; parentId: string | null }[]; self?: string }) => (
+  const SectionFields = ({ v, sections, self }: { v: Record<string, string>; sections: { id: string; name: string; parentId: string | null; extension: string | null }[]; self?: string }) => (
     <>
       <Field name="name" label={t('Name')} value={v.name} required maxlength={60} />
       <Field name="description" label={t('Description')} value={v.description} maxlength={200} />
       <label for="parent">{t('Inside')}</label>
       <select id="parent" name="parent">
         <option value="">{t('Nothing, it is a main section')}</option>
-        {sections.filter((s) => !s.parentId && s.id !== self).map((s) => <option value={s.id} selected={v.parent === s.id}>{s.name}</option>)}
+        {sections.filter((s) => !s.parentId && !s.extension && s.id !== self).map((s) => <option value={s.id} selected={v.parent === s.id}>{s.name}</option>)}
       </select>
       <Field name="icon" label={t('Icon')} value={v.icon} maxlength={30} placeholder="💡" help={t('One emoji or two letters. Optional.')} />
       <label for="colour">{t('Colour')}</label>
@@ -112,13 +114,15 @@ export function adminRoutes(app: App, web: Web) {
       : !isIcon(v.icon) ? t('The icon must be one emoji or at most two letters.')
       : v.colour && !(sectionColours as readonly string[]).includes(v.colour) ? t('Choose a colour from the list.')
       : all.some((s) => s.slug === slug && s.id !== self) ? t('There is already a section with that name.')
-      : v.parent && !all.some((s) => s.id === v.parent && !s.parentId && s.id !== self) ? t('That section can’t hold others.')
+      : v.parent && !all.some((s) => s.id === v.parent && !s.parentId && !s.extension && s.id !== self) ? t('That section can’t hold others.')
       : v.parent && all.some((s) => s.parentId === self) && self ? t('This section holds others, so it can’t be inside one.')
       : undefined
   }
 
   const sectionsPage = async (c: C, v: Record<string, string> = {}, problem?: string) => {
-    const all = await listSections(sql)
+    const every = await listSections(sql)
+    const all = every.filter((s) => !s.extension)
+    const owned = every.filter((s) => s.extension)
     const Row = ({ s, at, of }: { s: SectionSummary; at: number; of: number }) => (
       <li class={s.parentId ? 'inside' : undefined} data-drag="" data-id={s.id} data-parent={s.parentId ?? ''} data-name={s.name}>
         <span class="grip" aria-hidden="true"></span>
@@ -148,6 +152,12 @@ export function adminRoutes(app: App, web: Web) {
           data-inside={t('{name} is now inside {parent}. Permissions set to Default follow that section, also who can see it.')}
           data-main={t('{name} is now a main section. Permissions set to Default follow Groups, also who can see it.')}></p>
         <script type="module" src={`/sections.js?v=${version}`}></script>
+        {owned.length > 0 && (
+          <details>
+            <summary>{tn('{n} section belongs to an extension', '{n} sections belong to extensions', owned.length)}</summary>
+            <ul>{owned.map((s) => <li><a href={`/admin/sections/${s.id}`}>{s.name}</a> <span class="meta">{s.extension}</span></li>)}</ul>
+          </details>
+        )}
         <h2>{t('New section')}</h2>
         <form method="post" class="stack"><SectionFields v={v} sections={all} /><button>{t('Add section')}</button></form>
       </>
@@ -171,7 +181,7 @@ export function adminRoutes(app: App, web: Web) {
     const problem = await sql.begin(async (tx) => {
       // One at a time, so two admins moving things don't mix up the numbers.
       await tx`SELECT id FROM sections ORDER BY id FOR UPDATE`
-      const all = await listSections(tx)
+      const all = (await listSections(tx)).filter((s) => !s.extension)
       const section = all.find((s) => s.id === id)
       if (!section) return t('That section is gone.')
       const inside = (parent: string | null) => all.filter((s) => s.parentId === parent).map((s) => s.id)
@@ -232,7 +242,7 @@ export function adminRoutes(app: App, web: Web) {
     const v = (await web.form(c)).values(...sectionFields)
     const problem = await sectionProblem(v, id)
     if (problem) return sectionPage(c, id, v, problem)
-    await sql`UPDATE sections SET slug = ${slugify(v.name)}, name = ${v.name}, description = ${v.description},
+    await sql`UPDATE sections SET slug = CASE WHEN extension IS NULL THEN ${slugify(v.name)} ELSE slug END, name = ${v.name}, description = ${v.description},
       parent_id = ${v.parent || null}, icon = ${v.icon}, colour = ${v.colour} WHERE id = ${id}`
     await permissions.load(sql)
     return saved(c, `/admin/sections/${id}`)
@@ -416,7 +426,12 @@ export function adminRoutes(app: App, web: Web) {
     if (!m) return web.notFound(c)
     return show(c, m.username, (
       <>
-        <p>{m.email}</p>
+        <form method="post" action={`/admin/members/${m.id}/identity`} class="stack">
+          <Field name="username" label={t('Username')} value={m.username} required maxlength={30} autocomplete="off" />
+          <Field name="email" label={t('Email')} type="email" value={m.email} required maxlength={254} autocomplete="off" />
+          <button>{t('Save')}</button>
+        </form>
+        <h2>{t('Groups')}</h2>
         <form method="post" class="stack">
           {joinable().map((g) => <Check name={`group-${g.id}`} label={groupName(g)} checked={m.groups.includes(g.id)} />)}
           <button>{t('Save groups')}</button>
@@ -450,11 +465,29 @@ export function adminRoutes(app: App, web: Web) {
       if (!(await tx`SELECT 1 FROM users WHERE id = ${id}`).length) return true
       const others = await tx`SELECT 1 FROM user_groups WHERE group_id = ${admins!.id} AND user_id <> ${id} LIMIT 1`
       if (!wanted.includes(admins!.id) && !others.length) return false
-      await tx`DELETE FROM user_groups WHERE user_id = ${id} AND NOT (group_id = ANY (${wanted}::bigint[]))`
+      await tx`DELETE FROM user_groups WHERE user_id = ${id} AND NOT (group_id = ANY (${wanted}::bigint[])) AND group_id IN (SELECT id FROM groups WHERE space_id IS NULL)`
       for (const g of wanted) await tx`INSERT INTO user_groups (user_id, group_id) VALUES (${id}, ${g}) ON CONFLICT DO NOTHING`
       return true
     })
     return ok ? saved(c, `/admin/members/${id}`) : memberPage(c, id, t('The forum needs at least one admin.'))
+  })
+
+  app.post(`/admin/members/:id${ID}/identity`, async (c) => {
+    const account = await findAccount(sql, { id: c.req.param('id') })
+    if (!account) return web.notFound(c)
+    const { username, email } = (await web.form(c)).values('username', 'email')
+    const actorId = c.var.who.user!.id
+    if (username !== account.username) {
+      if (!validUsername(username)) return memberPage(c, account.id, t('A username is 2 to 30 letters, numbers, - or _.'))
+      if (!(await changeUsername(sql, actorId, account, username))) return memberPage(c, account.id, t('That username is taken.'))
+    }
+    if (email !== account.email) {
+      if (!validEmail(email)) return memberPage(c, account.id, t('That email address doesn’t look right.'))
+      if (!(await changeEmail(sql, account.id, email))) return memberPage(c, account.id, t('Another member uses that email address.'))
+      await log(sql, { actorId, action: 'email-change', subject: username, userId: account.id })
+      await inLanguage(account.language, () => tellChange(forum, account.email, t('An admin changed the email address of your account.'), '/account'))
+    }
+    return saved(c, `/admin/members/${account.id}`)
   })
 
   app.post(`/admin/members/:id${ID}/two-step`, async (c) => {
@@ -493,18 +526,31 @@ export function adminRoutes(app: App, web: Web) {
         {number('newcomerLinks', t('Links in a newcomer’s post'), t('A post with more links than this waits for a moderator.'))}
         <Field name="heldWords" label={t('Words that make a post wait, one per line')} rows={5} value={v?.heldWords ?? s.heldWords.join('\n')} help={t('Also matches inside longer words.')} />
         <p class="meta">{t('None of this applies to moderators. Who moderates is set under Groups, or for one section under Sections.')}</p>
+        <h2>{t('Signing up')}</h2>
+        <Field name="questions" label={t('Questions when someone signs up with email, one per line')} rows={4} value={v?.questions ?? formatQuestions(s.signUpQuestions)} placeholder={t('What colour is the sky on a clear day? | blue')}
+          help={t('Write the question, a | and the answer. More answers can follow, each after a |. One of the questions is asked. Choose something your members know and a program doesn’t.')} />
+        <Field name="blockedDomains" label={t('Email domains that can’t sign up, one per line')} rows={3} value={v?.blockedDomains ?? s.blockedDomains.join('\n')} placeholder="example.com" />
+        <Check name="checkSpammers" label={t('Refuse known spammers')} checked={v ? v.checkSpammers === 'yes' : s.checkSpammers} />
+        <p class="meta">{t('Asks stopforumspam.org about everyone who signs up. It gets their network address and a hash of their email address, so say so in your privacy policy.')}</p>
+        <Check name="renames" label={t('Members can change their username')} checked={v ? v.renames === 'yes' : s.renames} />
         <button>{t('Save')}</button>
       </form>
     ), problem)
   }
   app.get('/admin/moderation', (c) => moderationPage(c))
   app.post('/admin/moderation', async (c) => {
-    const v = (await web.form(c)).values('approveFirst', 'newcomerPerHour', 'newcomerLinks', 'heldWords')
+    const f = await web.form(c)
+    const v = { ...f.values('approveFirst', 'newcomerPerHour', 'newcomerLinks', 'heldWords', 'questions', 'blockedDomains'), checkSpammers: f.has('checkSpammers') ? 'yes' : 'no', renames: f.has('renames') ? 'yes' : 'no' }
     const [approveFirst, newcomerPerHour, newcomerLinks] = [v.approveFirst, v.newcomerPerHour, v.newcomerLinks].map((n) => (/^\d{1,4}$/.test(n) ? Number(n) : NaN)) as [number, number, number]
     if ([approveFirst, newcomerPerHour, newcomerLinks].some(Number.isNaN)) return moderationPage(c, v, t('Use whole numbers, from 0 to 9999.'))
     if (newcomerPerHour < 1) return moderationPage(c, v, t('Newcomers must be able to write at least one post an hour.'))
     const heldWords = [...new Set(v.heldWords.split('\n').map((w) => w.trim()).filter(Boolean))].slice(0, 1000)
-    await forum.settings.save(sql, { approveFirst, newcomerPerHour, newcomerLinks, heldWords })
+    const read = parseQuestions(v.questions)
+    if ('error' in read) return moderationPage(c, v, t('This line needs a question, a | and an answer: {line}', { line: read.error }))
+    const blockedDomains = [...new Set(v.blockedDomains.toLowerCase().split(/[\s,]+/).map((x) => x.replace(/^@|^\*\./, '')).filter(Boolean))].slice(0, 5000)
+    await forum.settings.save(sql, {
+      approveFirst, newcomerPerHour, newcomerLinks, heldWords, signUpQuestions: read.questions.slice(0, 100), blockedDomains, checkSpammers: f.has('checkSpammers'), renames: f.has('renames'),
+    })
     return saved(c, '/admin/moderation')
   })
 
