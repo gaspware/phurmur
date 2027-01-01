@@ -13,7 +13,7 @@ import { schema, toDoc, toMarkdown } from './markdown.ts'
 
 /** What public/write.js adds to the form, and what it uses from here. */
 type WriteForm = HTMLFormElement & {
-  addImages?: (files: File[]) => void
+  addFiles?: (files: File[]) => void
   visual?: { insert: (markdown: string, atEnd?: boolean) => void }
 }
 
@@ -76,6 +76,13 @@ const leaveCode: Command = (state, dispatch, view) => {
 const plainFirst: Command = (state, dispatch) => {
   const { $from, empty } = state.selection
   return empty && $from.parentOffset === 0 && ($from.parent.type === n.heading || $from.parent.type === n.code_block) && setBlockType(n.paragraph!)(state, dispatch)
+}
+/** Hides a few words in a line, or whole blocks. */
+const toggleSpoiler: Command = (state, dispatch) => {
+  const { selection: { empty, $from, $to } } = state
+  const words = !empty && $from.sameParent($to) && $from.parent.type !== n.code_block
+  if (words || markOn(state, m.spoiler!)) return toggleMark(m.spoiler!)(state, dispatch)
+  return toggleWrap(n.hidden_block!)(state, dispatch)
 }
 const cell = (type: NodeType) => type.createAndFill()!
 const addTable: Command = (state, dispatch) => {
@@ -165,6 +172,7 @@ const rules = inputRules({ rules: [
   markRule(/(^|[\s(])\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, m.strong!),
   markRule(/(^|[\s(])\*([^*\s](?:[^*]*[^*\s])?)\*$/, m.em!),
   markRule(/(^|[\s(])~~([^~\s](?:[^~]*[^~\s])?)~~$/, m.strike!),
+  markRule(/(^|[\s(])\|\|([^|\s](?:[^|]*[^|\s])?)\|\|$/, m.spoiler!),
   markRule(/(^|[\s(])`([^`]+)`$/, m.code!),
 ] })
 
@@ -212,6 +220,8 @@ const icons: Record<string, string> = {
   block: 'M4 5h16v14H4zM10 10l-2 2 2 2M14 10l2 2-2 2',
   table: 'M4 5h16v14H4zM4 10h16M4 14.500h16M12 5v14',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4M15.500 9h.01',
+  file: 'M14 4H6v16h12V8zM14 4v4h4M9 13h6M9 16.500h6',
+  hide: 'M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6ZM5 20 19 4',
   undo: 'M8 6 4 10l4 4M4 10h10a5 5 0 0 1 0 10h-3',
   redo: 'm16 6 4 4-4 4M20 10H10a5 5 0 0 0 0 10h3',
 }
@@ -253,6 +263,10 @@ function start(form: WriteForm) {
     (form.elements.namedItem('image') as HTMLInputElement).click()
     return true
   }
+  const pickFile: Command = () => {
+    (form.elements.namedItem('file') as HTMLInputElement).click()
+    return true
+  }
   const tools: Tool[][] = [
     [
       { label: 'Large heading', face: small('H1'), run: toggleBlock(n.heading!, { level: 1 }), on: isBlock(n.heading!, { level: 1 }) },
@@ -266,10 +280,12 @@ function start(form: WriteForm) {
       { label: 'Bulleted list', face: icon('bullets'), run: toggleList(n.bullet_list!), on: inside(n.bullet_list!) },
       { label: 'Numbered list', face: icon('numbers'), run: toggleList(n.ordered_list!), on: inside(n.ordered_list!) },
       { label: 'Quote', face: icon('quote'), run: toggleWrap(n.blockquote!), on: inside(n.blockquote!) },
+      { label: 'Hidden text', face: icon('hide'), run: toggleSpoiler, on: (s) => markOn(s, m.spoiler!) || within(s, n.hidden_block!) > 0 },
       { label: 'Code', face: icon('code'), run: toggleMark(m.code!), on: (s) => markOn(s, m.code!), keys: 'E' },
       { label: 'Code block', face: icon('block'), run: toggleBlock(n.code_block!), on: isBlock(n.code_block!) },
       { label: 'Table', face: icon('table'), run: addTable },
       ...(form.dataset.images ? [{ label: 'Image', face: icon('image'), run: pickImage }] : []),
+      ...(form.dataset.files ? [{ label: 'File', face: icon('file'), run: pickFile }] : []),
     ],
     [
       { label: 'Undo', face: icon('undo'), run: undo, keys: 'Z' },
@@ -298,7 +314,7 @@ function start(form: WriteForm) {
       const button = h('button', { type: 'button', title: name, 'aria-label': t(tool.label), tabindex: '-1' }, tool.face)
       press(button, () => {
         tool.run(view.state, view.dispatch, view)
-        if (tool.run !== openLink && tool.run !== pickImage) view.focus()
+        if (![openLink, pickImage, pickFile].includes(tool.run)) view.focus()
       })
       buttons.push({ tool, button })
       part.append(button)
@@ -390,7 +406,7 @@ function start(form: WriteForm) {
     const { state } = view
     const { selection } = state
     const image = selection instanceof NodeSelection && selection.node.type === n.image ? selection : null
-    const now = image ? `image ${image.from}` : isInTable(state) ? 'table' : ''
+    const now = image ? `image ${image.from}` : isInTable(state) ? 'table' : within(state, n.hidden_block!) ? `spoiler ${state.selection.$from.before(within(state, n.hidden_block!))}` : ''
     if (now === shown && extra.childElementCount > 0 === !!now) return
     shown = now
     extra.hidden = !now
@@ -421,6 +437,17 @@ function start(form: WriteForm) {
         d?.(s.tr.deleteSelection())
         return true
       })
+    } else if (now.startsWith('spoiler')) {
+      const at = Number(now.split(' ')[1])
+      const input = h('input', { type: 'text', maxlength: '100', placeholder: t('What is hidden here? Everyone sees this.'), 'aria-label': t('What is hidden here? Everyone sees this.') })
+      input.value = state.doc.nodeAt(at)!.attrs.title
+      input.addEventListener('input', () => view.dispatch(view.state.tr.setNodeMarkup(at, undefined, { title: input.value.trim() })))
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return
+        e.preventDefault()
+        view.focus()
+      })
+      extra.append(input)
     } else if (now) {
       add('Add row', addRowAfter)
       add('Add column', addColumnAfter)
@@ -514,7 +541,8 @@ function start(form: WriteForm) {
   ]
   const fresh = (text: string) => EditorState.create({ doc: toDoc(text), plugins })
   let written = ''
-  const imagesOf = (data: DataTransfer | null) => [...(data?.files ?? [])].filter((f) => /^image\/(png|jpeg|webp|gif)$/.test(f.type))
+  /** What may be added here. Without permission for files that is only pictures. */
+  const filesOf = (data: DataTransfer | null) => [...(data?.files ?? [])].filter((f) => (/^image\/(png|jpeg|webp|gif)$/.test(f.type) ? form.dataset.images : form.dataset.files))
   const view: EditorView = new EditorView(place, {
     state: fresh(body.value),
     attributes: (state) => ({
@@ -533,10 +561,10 @@ function start(form: WriteForm) {
     clipboardTextParser: (text, $context, plain) => (plain || $context.parent.type.spec.code ? new Slice(Fragment.from(text.split(/\n+/).filter(Boolean).map((line) => n.paragraph!.create(null, schema.text(line)))), 1, 1) : Slice.maxOpen(toDoc(text).content)),
     handlePaste: (view, e) => {
       const text = e.clipboardData?.getData('text/plain').trim() ?? ''
-      const files = imagesOf(e.clipboardData)
+      const files = filesOf(e.clipboardData)
       // Text copied from a word processor comes with a picture of itself.
-      if (files.length && !text && form.dataset.images) {
-        form.addImages?.(files)
+      if (files.length && !text) {
+        form.addFiles?.(files)
         return true
       }
       const { from, to, empty, $from } = view.state.selection
@@ -545,10 +573,10 @@ function start(form: WriteForm) {
       return true
     },
     handleDrop: (_view, e) => {
-      const files = imagesOf(e.dataTransfer)
-      if (!files.length || !form.dataset.images) return false
+      const files = filesOf(e.dataTransfer)
+      if (!files.length) return false
       e.preventDefault()
-      form.addImages?.(files)
+      form.addFiles?.(files)
       return true
     },
   })
@@ -564,7 +592,7 @@ function start(form: WriteForm) {
   function draw() {
     for (const { tool, button } of buttons) {
       if (tool.on) button.setAttribute('aria-pressed', String(tool.on(view.state)))
-      else if (tool.run !== pickImage) button.disabled = !tool.run(view.state)
+      else if (tool.run !== pickImage && tool.run !== pickFile) button.disabled = !tool.run(view.state)
     }
     drawExtra()
     suggest()

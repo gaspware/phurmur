@@ -3,9 +3,13 @@ import { t } from '../core/i18n.ts'
 import { findMember } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
-import { Author, Time } from '../web/parts.tsx'
+import { Author, Pager, Time } from '../web/parts.tsx'
 import { visibleSections, visibleTopic } from './access.ts'
+import { excerpt } from '../core/markdown.ts'
+import { listSaved } from './saved.ts'
+import { findTag, listTags, tagPath, tagsOf, tagSlug } from './tags.ts'
 import { listStyles, topicList } from './parts.tsx'
+import { listPages } from './pages.ts'
 import * as q from './queries.ts'
 import { firstUnread, listUnread, markAllRead } from './reading.ts'
 import { renderBodies } from './render.ts'
@@ -30,7 +34,7 @@ export function findingRoutes(app: App, web: Web) {
     if (asked && !web.limits.search.take(c.var.who.user?.id ?? web.address(c))) return web.tooMany(c)
     const member = author ? await findMember(sql, { username: author }) : null
     const sections = visible.filter((s) => !place || s.id === place || s.parentId === place).map((s) => s.id)
-    const found = asked && (!author || member) ? await search(sql, { query, sections, authorId: member?.id, newest, page }) : { results: [], more: false }
+    const found = asked && (!author || member) ? await search(sql, { query, sections, authorId: member?.id, readerId: c.var.who.user?.id, newest, page }) : { results: [], more: false }
     const pageLink = (n: number) => `/search?${new URLSearchParams({ q: text, author, section: place, order: newest ? 'newest' : 'best', page: String(n) })}`
     const marked = (s: string) => s.split(/[\u0002\u0003]/).map((part, i) => (i % 2 ? <mark>{part}</mark> : part))
     return web.page(c, text ? t('Search: {text}', { text }) : t('Search'), (
@@ -106,16 +110,124 @@ export function findingRoutes(app: App, web: Web) {
     return c.redirect(q.postPath(found.topic, first ?? (await q.lastNumber(sql, found.topic.id, found.reader))))
   })
 
+  // What you saved
+
+  app.get('/saved', async (c) => {
+    const { user } = c.var.who
+    if (!user) return web.toSignIn(c)
+    const page = web.pageNumber(c)
+    const { posts, total } = await listSaved(sql, user.id, web.viewable(c), page)
+    if (page > q.pageOf(total) && page > 1) return web.notFound(c)
+    return web.page(c, t('Saved posts'), (
+      <>
+        <h1>{t('Saved posts')}</h1>
+        {!posts.length ? <div class="empty-note"><Icon name="save" /><p>{t('Nothing yet. Press Save below a post to find it here later. Nobody else sees what you save.')}</p></div> : (
+          <ul class="list">
+            {posts.map((p) => (
+              <li>
+                <div>
+                  <h2><a href={q.postPath({ id: p.topicId, title: p.title }, p.number)}>{p.title}</a></h2>
+                  <p>{excerpt(p.body, 250)}</p>
+                  <p class="meta"><Author name={p.author} /> {t('in')} {p.section} · <Time at={p.createdAt} /></p>
+                </div>
+                <form method="post" action={`/posts/${p.id}/save`}>
+                  <input type="hidden" name="back" value="saved" /><button class="link" name="save" value="no">{t('Remove')}</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Pager path="/saved" page={page} pages={q.pageOf(total)} />
+      </>
+    ))
+  })
+
+  // Tags
+
+  app.get('/tags', async (c) => {
+    const tags = await listTags(sql, web.viewable(c))
+    return web.page(c, t('Tags'), (
+      <>
+        <h1>{t('Tags')}</h1>
+        {tags.length ? (
+          <ul class="topic-tags all">
+            {tags.map((x) => <li><a href={tagPath(x)} rel="tag">{x.name} <span class="meta">{x.topics}<span class="unseen"> {x.topics === 1 ? t('topic') : t('topics')}</span></span></a></li>)}
+          </ul>
+        ) : <div class="empty-note"><p>{t('No topic has a tag yet.')}</p></div>}
+      </>
+    ), 200, { page: null, meta: { path: '/tags' } })
+  })
+  /** For the writing form. */
+  app.get('/tags/suggest', async (c) => {
+    const { user } = c.var.who
+    const text = c.req.query('q') ?? ''
+    if (!user || text.length > 50 || !web.limits.suggest.take(user.id)) return c.json([])
+    return c.json((await listTags(sql, web.viewable(c), { like: tagSlug(text), limit: 10 })).map((x) => x.name))
+  })
+  app.get('/tags/:slug', async (c) => {
+    const tag = await findTag(sql, { slug: c.req.param('slug') })
+    const visible = await visibleSections(forum, c)
+    const sections = visible.map((s) => s.id)
+    const page = web.pageNumber(c)
+    const readerId = c.var.who.user?.id
+    const total = tag ? await q.countTagged(sql, tag.id, sections, readerId) : 0
+    // The name of a tag that is only used where someone can't look stays out too.
+    if (!tag || !total || page > q.pageOf(total)) return web.notFound(c)
+    const topics = await q.findTopics(sql, { sections, tag: tag.id, order: 'active', limit: q.PAGE_SIZE, offset: (page - 1) * q.PAGE_SIZE, readerId })
+    return web.page(c, tag.name, (
+      <>
+        <nav class="crumbs" aria-label={t('Where you are')}><a href="/tags">{t('All tags')}</a></nav>
+        <h1>{tag.name}</h1>
+        {await topicList(sql, c, { topics, sections: visible, style: listStyles(web, c).topics })}
+        <Pager path={tagPath(tag)} page={page} pages={q.pageOf(total)} />
+      </>
+    ), 200, { page: null, meta: { path: `${tagPath(tag)}${page > 1 ? `?page=${page}` : ''}`, description: t('Topics about {tag}', { tag: tag.name }) } })
+  })
+
+  // For search engines. Like the feeds, these only know what visitors see.
+
+  const openSections = () => {
+    const guests = forum.permissions.groupsOf(null)
+    return forum.permissions.sections.filter((id) => forum.permissions.can(guests, 'section.view', id))
+  }
+  const robots = ['/admin', '/account', '/drafts', '/join', '/moderation', '/new', '/notifications', '/posts/', '/s/*/new', '/saved', '/search', '/sign-in', '/sign-up', '/unread', '/unsubscribe', '/*?*quote=']
+  app.get('/robots.txt', (c) => {
+    c.header('Cache-Control', 'public, max-age=3600')
+    return c.text(`User-agent: *\n${robots.map((x) => `Disallow: ${x}\n`).join('')}\nSitemap: ${forum.config.origin}/sitemap.xml\n`)
+  })
+  const xml = async (c: C, body: ReturnType<typeof html>) =>
+    c.body(`<?xml version="1.0" encoding="utf-8"?>\n${await body}`, 200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
+  app.get('/sitemap.xml', async (c) => {
+    const parts = await q.mapParts(sql, openSections())
+    return xml(c, html`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${['places', ...parts].map((x) => html`<sitemap><loc>${forum.config.origin}/sitemap/${x}.xml</loc></sitemap>
+`)}</sitemapindex>
+`)
+  })
+  app.get('/sitemap/:part{places\\.xml|[0-9]{1,9}\\.xml}', async (c) => {
+    const open = openSections()
+    const part = c.req.param('part').replace('.xml', '')
+    const urls: { path: string; at?: Date | null }[] = part === 'places' ? [
+      { path: '/' }, ...(await q.listSections(sql)).filter((s) => open.includes(s.id)).map((s) => ({ path: `/s/${s.slug}`, at: s.lastPostAt })),
+      ...(await listPages(sql)).filter((p) => p.published).map((p) => ({ path: `/p/${p.slug}` })), ...(await listTags(sql, open)).map((x) => ({ path: tagPath(x) })),
+    ] : (await q.mapTopics(sql, open, Number(part))).map((x) => ({ path: q.topicPath(x), at: x.lastPostAt }))
+    if (!urls.length) return web.notFound(c)
+    return xml(c, html`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map(({ path, at }) => html`<url><loc>${forum.config.origin}${path}</loc>${at ? html`<lastmod>${at.toISOString()}</lastmod>` : ''}</url>
+`)}</urlset>
+`)
+  })
+
   // Feeds. They hold what visitors see, also for members, because feed readers don't sign in.
 
   const feed = async (c: C, section: q.Section | null) => {
     const { origin } = forum.config
-    const guests = forum.permissions.groupsOf(null)
-    const open = forum.permissions.sections.filter((id) => (!section || id === section.id) && forum.permissions.can(guests, 'section.view', id))
+    const open = openSections().filter((id) => !section || id === section.id)
     if (section && !open.length) return web.notFound(c)
     const topics = await q.findTopics(sql, { sections: open, limit: 30 })
     const posts = await q.firstPosts(sql, topics.map((x) => x.id))
-    const bodies = await renderBodies(sql, posts.map((p) => p.body))
+    const bodies = await renderBodies(sql, posts.map((p) => p.body), { hideSpoilers: true })
+    const tags = await tagsOf(sql, topics.map((x) => x.id))
     const self = `${origin}${c.req.path}`
     const name = forum.settings.all.name
     const xml = html`<?xml version="1.0" encoding="utf-8"?>
@@ -135,6 +247,7 @@ ${topics.map((x) => {
 <published>${x.createdAt.toISOString()}</published>
 <updated>${(post?.editedAt ?? x.createdAt).toISOString()}</updated>
 <author><name>${x.author ?? t('Deleted member')}</name></author>
+${(tags.get(x.id) ?? []).map((g) => html`<category term="${g.name}"/>`)}
 <content type="html">${(bodies[at] ?? '').replace(/(href|src)="\//g, `$1="${origin}/`)}</content>
 </entry>
 `

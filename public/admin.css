@@ -72,3 +72,4 @@ legend { padding: 0 .3rem; font-weight: 600; }
 .order .section-icon { width: 1.9rem; height: 1.9rem; font-size: 1rem; }
 .order .row { gap: 0; }
 .preview .row select { width: auto; }
+.list form.row input[name=name] { padding: .5rem .7rem; font: inherit; color: inherit; background: var(--ph-panel); border: 1px solid var(--ph-quiet); border-radius: var(--small-radius); min-width: 0; }

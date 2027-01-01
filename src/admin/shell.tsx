@@ -7,7 +7,7 @@ import { Notice, Problem } from '../web/parts.tsx'
 export function createShell(web: Web) {
   const groups = () => [
     [t('Design'), [['/admin', t('Forum')], ['/admin/look', t('Look')], ['/admin/layout', t('Layout')], ['/admin/pages', t('Pages')], ['/admin/images', t('Images')], ['/admin/themes', t('Themes')]]],
-    [t('Community'), [['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')], ['/admin/moderation', t('Moderation')]]],
+    [t('Community'), [['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')], ['/admin/moderation', t('Moderation')], ['/admin/posts', t('Posts')], ['/admin/tags', t('Tags')]]],
     [t('Running it'), [
       ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
       ['/admin/marketplace', t('Marketplace')], ['/admin/system', t('Updates and backups')],

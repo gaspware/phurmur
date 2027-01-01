@@ -1,6 +1,8 @@
 import { excerpt, firstImage } from '../core/markdown.ts'
 import { keepUploads } from '../core/uploads.ts'
 import type { Db, Sql } from '../db/client.ts'
+import { notIgnored } from '../members/ignores.ts'
+import { setTags } from './tags.ts'
 
 export const PAGE_SIZE = 20
 export const pageOf = (number: number) => Math.max(1, Math.ceil(number / PAGE_SIZE))
@@ -64,10 +66,10 @@ const lastPosterColumns = (db: Db) => db`lu.username AS "lastAuthor", '/uploads/
 
 export type LatestTopic = { id: string; sectionId: string; title: string; lastPostAt: Date; lastAuthor: string | null; lastAvatar: string | null }
 /** The topic with the newest post in each of these sections. */
-export const latestTopics = (db: Db, sections: string[]) => db<LatestTopic[]>`
+export const latestTopics = (db: Db, sections: string[], readerId?: string) => db<LatestTopic[]>`
   SELECT t.id, t.section_id AS "sectionId", t.title, t.last_post_at AS "lastPostAt", ${lastPosterColumns(db)}
   FROM unnest(${sections}::bigint[]) s (id)
-  JOIN LATERAL (SELECT * FROM topics WHERE section_id = s.id AND state = 'shown' ORDER BY last_post_at DESC, id DESC LIMIT 1) t ON true
+  JOIN LATERAL (SELECT * FROM topics t WHERE section_id = s.id AND state = 'shown' AND ${notIgnored(db, 't', readerId)} ORDER BY last_post_at DESC, id DESC LIMIT 1) t ON true
   ${lastPoster(db)}`
 
 export type TopicExtras = { avatar: string | null; lastAuthor: string | null; lastAvatar: string | null; excerpt: string; image: string | null }
@@ -88,10 +90,12 @@ export async function findSection(db: Db, by: { slug: string } | { id: string })
 
 /** One page of a section, pinned topics first, and how many topics there are. */
 export async function listTopics(db: Db, sectionId: string, page: number, reader: Reader) {
-  const [count] = await db<{ n: number }[]>`SELECT count(*)::int AS n FROM topics t WHERE t.section_id = ${sectionId} AND ${readable(db, 't', reader)}`
+  // Moderators see everything in their sections, also from members they ignore.
+  const where = db`t.section_id = ${sectionId} AND ${readable(db, 't', reader)} AND ${notIgnored(db, 't', reader.moderator ? null : reader.id)}`
+  const [count] = await db<{ n: number }[]>`SELECT count(*)::int AS n FROM topics t WHERE ${where}`
   const topics = await db<Topic[]>`
     SELECT ${topicColumns(db)} FROM topics t LEFT JOIN users u ON u.id = t.author_id
-    WHERE t.section_id = ${sectionId} AND ${readable(db, 't', reader)}
+    WHERE ${where}
     ORDER BY t.pinned DESC, t.last_post_at DESC, t.id DESC
     LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`
   return { topics, total: count!.n }
@@ -104,17 +108,35 @@ export type TopicSearch = {
   /** Only topics with a post in the last days. */
   days?: number
   unanswered?: boolean
+  tag?: string
+  offset?: number
+  /** Leaves out topics by members this one ignores. */
+  readerId?: string
 }
 /** Shown topics across sections, newest first unless told otherwise. */
-export const findTopics = (db: Db, { sections, authorId, limit, order = 'new', days, unanswered }: TopicSearch) => db<Topic[]>`
+export const findTopics = (db: Db, { sections, authorId, limit, order = 'new', days, unanswered, tag, offset = 0, readerId }: TopicSearch) => db<Topic[]>`
   SELECT ${topicColumns(db)} FROM topics t LEFT JOIN users u ON u.id = t.author_id
   WHERE t.state = 'shown'
     ${sections ? db`AND t.section_id = ANY (${sections}::bigint[])` : db``}
     ${authorId ? db`AND t.author_id = ${authorId}` : db``}
     ${days ? db`AND t.last_post_at > now() - ${days} * interval '1 day'` : db``}
     ${unanswered ? db`AND t.reply_count = 0` : db``}
+    ${tag ? db`AND t.id IN (SELECT topic_id FROM topic_tags WHERE tag_id = ${tag})` : db``}
+    AND ${notIgnored(db, 't', readerId)}
   ORDER BY ${{ new: db`t.id DESC`, active: db`t.last_post_at DESC, t.id DESC`, popular: db`t.reply_count DESC, t.id DESC` }[order]}
-  LIMIT ${limit}`
+  LIMIT ${limit} OFFSET ${offset}`
+
+export const countTagged = async (db: Db, tagId: string, sections: string[], readerId?: string) => (await db<{ n: number }[]>`
+  SELECT count(*)::int AS n FROM topic_tags x JOIN topics t ON t.id = x.topic_id
+  WHERE x.tag_id = ${tagId} AND t.state = 'shown' AND t.section_id = ANY (${sections}::bigint[]) AND ${notIgnored(db, 't', readerId)}`)[0]!.n
+
+/** A sitemap file holds at most 50,000 addresses. Each part covers as many topic numbers, so a part stays the same. */
+const MAP_PART = 20_000
+export const mapParts = async (db: Db, sections: string[]) => (await db<{ part: string }[]>`
+  SELECT DISTINCT id / ${MAP_PART} AS part FROM topics WHERE state = 'shown' AND section_id = ANY (${sections}::bigint[]) ORDER BY part`).map((x) => x.part)
+export const mapTopics = (db: Db, sections: string[], part: number) => db<{ id: string; title: string; lastPostAt: Date }[]>`
+  SELECT id, title, last_post_at AS "lastPostAt" FROM topics
+  WHERE state = 'shown' AND section_id = ANY (${sections}::bigint[]) AND id >= ${part * MAP_PART} AND id < ${(part + 1) * MAP_PART} ORDER BY id`
 
 /** Topics and posts in each section. */
 export const countPosts = (db: Db) => db<{ sectionId: string; topics: number; posts: number }[]>`
@@ -156,11 +178,12 @@ const autoFollow = (db: Db, userId: string | null, topicId: string) => db`
   INSERT INTO follows (user_id, topic_id) SELECT id, ${topicId} FROM users WHERE id = ${userId} AND auto_follow ON CONFLICT DO NOTHING`
 
 /** Changes a post, and the title when it is a topic's first one. Keeps what it said before. */
-export const editPost = (sql: Sql, editorId: string, post: Post, next: { title: string | null; body: string }): Promise<boolean> => sql.begin(async (tx) => {
+export const editPost = (sql: Sql, editorId: string, post: Post, next: { title: string | null; body: string; tags?: string[] }): Promise<boolean> => sql.begin(async (tx) => {
   // Locked, so two edits at once each keep the version they replace.
   const [old] = await tx<{ body: string; title: string }[]>`
     SELECT p.body, t.title FROM posts p JOIN topics t ON t.id = p.topic_id WHERE p.id = ${post.id} FOR UPDATE`
   const title = post.number === 1 ? next.title : null
+  if (old && post.number === 1 && next.tags) await setTags(tx, post.topicId, next.tags)
   if (!old || (old.body === next.body && (title === null || old.title === title))) return false
   await tx`INSERT INTO post_edits (post_id, editor_id, title, body) VALUES (${post.id}, ${editorId}, ${title === null ? null : old.title}, ${old.body})`
   if (title !== null && title !== old.title) await tx`UPDATE topics SET title = ${title} WHERE id = ${post.topicId}`
@@ -181,12 +204,13 @@ export const firstPosts = (db: Db, topicIds: string[]) => db<Post[]>`
 /** With a hold, the post waits for a moderator. The text says why. */
 type NewPost = { authorId: string | null; body: string; hold?: string | null }
 
-export async function createTopic(sql: Sql, { hold, ...input }: NewPost & { sectionId: string; title: string }) {
+export async function createTopic(sql: Sql, { hold, ...input }: NewPost & { sectionId: string; title: string; tags?: string[] }) {
   const id = await sql.begin(async (tx) => {
     const [topic] = await tx<{ id: string }[]>`INSERT INTO topics (section_id, author_id, title, state, hold_reason)
       VALUES (${input.sectionId}, ${input.authorId}, ${input.title}, ${hold ? 'waiting' : 'shown'}, ${hold ?? null}) RETURNING id`
     const [post] = await tx<{ id: string }[]>`INSERT INTO posts (topic_id, number, author_id, body) VALUES (${topic!.id}, 1, ${input.authorId}, ${input.body}) RETURNING id`
     await keepUploads(tx, post!.id, input.body)
+    if (input.tags?.length) await setTags(tx, topic!.id, input.tags)
     await autoFollow(tx, input.authorId, topic!.id)
     return topic!.id
   })

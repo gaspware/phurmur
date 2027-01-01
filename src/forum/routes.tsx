@@ -5,11 +5,15 @@ import { t, tn } from '../core/i18n.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
 import { Author, Avatar, Pager, Time } from '../web/parts.tsx'
+import { excerpt, firstImage } from '../core/markdown.ts'
+import { listIgnored } from '../members/ignores.ts'
 import { findPage } from './pages.ts'
 import { type Found, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
 import { postTools, StateTag, TopicTools } from '../moderation/parts.tsx'
 import { dropDraft } from './drafts.ts'
-import { Crumbs, listStyles, SectionIcon, sectionList, topicList } from './parts.tsx'
+import { Crumbs, listStyles, SectionIcon, sectionList, Tags, topicList } from './parts.tsx'
+import { savedOf, setSaved } from './saved.ts'
+import { tagsOf } from './tags.ts'
 import * as q from './queries.ts'
 import { firstUnread, follows, markRead, setFollow } from './reading.ts'
 import { renderBodies } from './render.ts'
@@ -36,7 +40,7 @@ export function forumRoutes(app: App, web: Web) {
     const parent = section.parentId ? await visibleSection(forum, c, { id: section.parentId }) : null
     return parent ? [parent] : []
   }
-  app.get('/', (c) => web.page(c, null, null, 200, { page: 'home', feed: '/feed.xml' }))
+  app.get('/', (c) => web.page(c, null, null, 200, { page: 'home', feed: '/feed.xml', meta: { path: '/' } }))
 
   const writing = createWriting(web)
   const { mayNot, check, handle, startText, WriteForm } = writing
@@ -98,8 +102,31 @@ export function forumRoutes(app: App, web: Web) {
         )}
         <Pager path={`/s/${section.slug}`} page={page} pages={q.pageOf(total)} />
       </>
-    ), 200, { page: 'section', section, feed: `/s/${section.slug}/feed.xml` })
+    ), 200, {
+      page: 'section', section, feed: `/s/${section.slug}/feed.xml`,
+      meta: { path: `/s/${section.slug}${page > 1 ? `?page=${page}` : ''}`, description: section.description },
+    })
   })
+
+  /** For search engines. Only visitors get the posts as data, because members don't need it. */
+  const metaOf = (topic: q.Topic, posts: q.Post[], page: number, full: boolean) => {
+    const { origin } = forum.config
+    const first = posts[0]?.number === 1 ? posts[0] : null
+    const path = `${q.topicPath(topic)}${page > 1 ? `?page=${page}` : ''}`
+    const person = (name: string | null) => ({ '@type': 'Person', name: name ?? t('Deleted member'), ...(name ? { url: `${origin}/u/${encodeURIComponent(name)}` } : {}) })
+    const said = (p: q.Post) => ({ text: excerpt(p.body, 1000), author: person(p.author), datePublished: p.createdAt, url: `${origin}${q.postPath(topic, p.number)}` })
+    const image = first && firstImage(first.body)
+    return {
+      path, article: true, description: first ? excerpt(first.body, 200) : undefined, image,
+      data: !full ? undefined : {
+        '@context': 'https://schema.org', '@type': 'DiscussionForumPosting', headline: topic.title,
+        ...(first ? said(first) : { author: person(topic.author), datePublished: topic.createdAt }), url: `${origin}${q.topicPath(topic)}`, mainEntityOfPage: `${origin}${path}`,
+        ...(image ? { image: `${origin}${image}` } : {}),
+        interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/CommentAction', userInteractionCount: topic.replyCount },
+        comment: posts.filter((p) => p.number > 1).map((p) => ({ '@type': 'Comment', ...said(p) })),
+      },
+    }
+  }
 
   const topicPage = async (c: C, found: Found, page: number, written?: Written) => {
     const { topic, section, reader } = found
@@ -116,12 +143,15 @@ export function forumRoutes(app: App, web: Web) {
     if (user && posts.length) await markRead(sql, user.id, topic.id, posts.at(-1)!.number)
     const sections = reader.moderator ? (await visibleSections(forum, c)).filter((s) => can('topic.create', s.id)) : []
     const context = web.slotContext(c, topic)
-    const [headers, actions, footers, bodies] = await Promise.all([
+    const texts = posts.map((p) => p.body)
+    const [headers, actions, footers, bodies, tags, saved, ignored] = await Promise.all([
       forum.ext.slot('topic.header', [topic], context),
       forum.ext.slot('post.actions', posts, context),
       forum.ext.slot('post.footer', posts, context),
-      renderBodies(sql, posts.map((p) => p.body)).then((all) => Promise.all(all.map((body, i) => forum.ext.postHtml(body, posts[i]!)))),
+      forum.previews.cards(texts).then((cards) => renderBodies(sql, texts, { cards })).then((all) => Promise.all(all.map((body, i) => forum.ext.postHtml(body, posts[i]!)))),
+      tagsOf(sql, [topic.id]), savedOf(sql, user?.id, posts.map((p) => p.id)), user ? listIgnored(sql, user.id) : [],
     ])
+    const unwanted = new Set(ignored.map((x) => x.id))
     const menus = posts.map((post) => [
       ...(mayWithdraw(who, { ...found, post }) ? [<a href={`/posts/${post.id}/withdraw`}>{t('Delete')}</a>] : []),
       ...postTools({ post, topic, who, moderator: reader.moderator }),
@@ -130,6 +160,7 @@ export function forumRoutes(app: App, web: Web) {
       <>
         <Crumbs home={crumbHome()} sections={[...(await parentOf(c, section)), section]} />
         <h1>{topic.title}</h1>
+        <Tags tags={tags.get(topic.id)} />
         <div class="topic-bar">
           {topic.pinned && <span class="tag">{t('Pinned')}</span>}{topic.locked && <span class="tag">{t('Locked')}</span>}
           <span class="meta">{tn('{n} reply', '{n} replies', topic.replyCount)}</span>
@@ -153,8 +184,15 @@ export function forumRoutes(app: App, web: Web) {
                 {p.editedAt && <>{t('Edited')} <Time at={p.editedAt} /> · </>}<a href={`/posts/${p.id}`}><Time at={p.createdAt} /></a>
               </span>
             </header>
-            <div class="body">{raw(bodies[i]!)}</div>
+            {p.authorId && unwanted.has(p.authorId)
+              ? <details class="ignored"><summary>{t('You ignore {name}. Show what they wrote', { name: p.author! })}</summary><div class="body">{raw(bodies[i]!)}</div></details>
+              : <div class="body">{raw(bodies[i]!)}</div>}
             <PostFoot tools={menus[i]!} actions={topic.state === 'shown' && p.state === 'shown' ? actions[i]! : []} footer={footers[i]!}>
+              {user && topic.state === 'shown' && p.state === 'shown' && (
+                <form method="post" action={`/posts/${p.id}/save`}>
+                  <button class="link" name="save" value={saved.has(p.id) ? 'no' : 'yes'} aria-pressed={saved.has(p.id) ? 'true' : 'false'}><Icon name="save" />{saved.has(p.id) ? t('Saved') : t('Save')}</button>
+                </form>
+              )}
               <WriterTools found={{ ...found, post: p }} who={who} page={page} />
             </PostFoot>
           </article>
@@ -166,7 +204,7 @@ export function forumRoutes(app: App, web: Web) {
         {!mayReply(topic, reader) ? null : !user ? <p><a href={`/sign-in?next=${encodeURIComponent(q.topicPath(topic))}`}>{t('Sign in')}</a> {t('to reply.')}</p>
           : v && <WriteForm c={c} v={v} id="reply" action={`/t/${topic.id}/reply`} label={t('Your reply')} button={t('Post reply')} place={{ topicId: topic.id }} />}
       </>
-    ), written?.problem ? 400 : 200, { page: 'topic', topic, section })
+    ), written?.problem ? 400 : 200, { page: 'topic', topic, section, meta: metaOf(topic, posts, page, !user) })
   }
 
   app.get(`/t/:id${ID}/:slug?`, async (c) => {
@@ -200,6 +238,15 @@ export function forumRoutes(app: App, web: Web) {
     return post ? c.redirect(q.postPath(topic, post.number), 303) : web.notFound(c)
   })
 
+  app.post(`/posts/:id${ID}/save`, async (c) => {
+    const { user } = c.var.who
+    const found = user && (await visiblePost(forum, c, c.req.param('id')))
+    if (!user || !found) return web.notFound(c)
+    const f = await web.form(c)
+    await setSaved(sql, user.id, found.post.id, f.get('save') === 'yes')
+    return c.redirect(f.get('back') === 'saved' ? '/saved' : q.postPath(found.topic, found.post.number), 303)
+  })
+
   app.post(`/t/:id${ID}/follow`, async (c) => {
     const { user } = c.var.who
     const found = user && (await visibleTopic(forum, c, c.req.param('id')))
@@ -214,6 +261,6 @@ export function forumRoutes(app: App, web: Web) {
     const page = await findPage(sql, { slug: c.req.param('slug') })
     const draft = page && c.get('draft')?.layouts[`page-${page.id}`]
     if (!page || !(page.published || c.var.who.isAdmin || c.get('draft'))) return web.notFound(c)
-    return web.page(c, page.title, <h1 class={page.showTitle ? undefined : 'unseen'}>{page.title}</h1>, 200, { page: 'own', layout: draft ?? page.layout })
+    return web.page(c, page.title, <h1 class={page.showTitle ? undefined : 'unseen'}>{page.title}</h1>, 200, { page: 'own', layout: draft ?? page.layout, meta: { path: `/p/${page.slug}` } })
   })
 }

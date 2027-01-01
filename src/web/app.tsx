@@ -1,7 +1,7 @@
 import { readFile as readFileAsync } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { Hono, type Context } from 'hono'
+import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { csrf } from 'hono/csrf'
 import { HTTPException } from 'hono/http-exception'
@@ -11,11 +11,13 @@ import { guideRoutes } from '../admin/guide.tsx'
 import { systemRoutes } from '../admin/system.tsx'
 import { marketplaceRoutes } from '../admin/marketplace.tsx'
 import { adminRoutes } from '../admin/routes.tsx'
+import { writingAdminRoutes } from '../admin/writing.tsx'
 import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
 import { extensionRoutes } from '../extensions/routes.tsx'
 import { findingRoutes } from '../forum/finding.tsx'
 import { forumRoutes } from '../forum/routes.tsx'
+import { frameHosts } from '../forum/previews.ts'
 import { findSession, hasUsers } from '../members/queries.ts'
 import { noticeRoutes, unsubscribeRoute } from '../members/notice-routes.tsx'
 import { memberRoutes } from '../members/routes.tsx'
@@ -58,8 +60,9 @@ export function createApp(forum: Forum, setupCode: string) {
   app.use(secureHeaders({
     contentSecurityPolicy: {
       defaultSrc: ["'none'"], styleSrc: ["'self'"], scriptSrc: ["'self'"], connectSrc: ["'self'"], imgSrc: ["'self'"],
-      fontSrc: ["'self'"], formAction: ["'self'"], baseUri: ["'none'"], // The layout editor shows the forum in a frame.
-      frameSrc: ["'self'"], frameAncestors: ["'self'"],
+      fontSrc: ["'self'"], formAction: ["'self'"], baseUri: ["'none'"],
+      // The layout editor shows the forum in a frame, and videos in posts play in one.
+      frameSrc: ["'self'", ...frameHosts], frameAncestors: ["'self'"],
     },
     // The default also covers subdomains, which may belong to other services.
     strictTransportSecurity: 'max-age=15552000',
@@ -86,7 +89,16 @@ export function createApp(forum: Forum, setupCode: string) {
   app.get('/theme.css', (c) => send(c, 'theme.css', new TextEncoder().encode(forum.themes.sheet()), 'public, max-age=300'))
   app.get('/theme-files/*', async (c) => send(c, c.req.path, await file(forum.themes.file(c.req.path)), forever))
   app.get('/images/:file', async (c) => send(c, c.req.path, await forum.images.read(c.req.param('file')), forever))
-  app.get('/uploads/:file', async (c) => send(c, c.req.path, await forum.uploads.read(c.req.param('file')), forever))
+  app.get('/uploads/:file', async (c) => {
+    const name = c.req.param('file')
+    const data = await forum.uploads.read(name)
+    if (!data || !name.endsWith('.file')) return send(c, c.req.path, data, forever)
+    // Never shown in the browser, so a file can't act as a page of the forum.
+    const called = encodeURIComponent((await forum.uploads.nameOf(name)) ?? 'file').replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16)}`)
+    return c.body(data as Uint8Array<ArrayBuffer>, 200, {
+      'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${called}`, 'Cache-Control': forever,
+    })
+  })
   app.get('/x-assets/*', async (c) => send(c, c.req.path, await file(forum.ext.assetFile(c.req.path)), 'public, max-age=86400'))
 
   unsubscribeRoute(app, web)
@@ -102,11 +114,12 @@ export function createApp(forum: Forum, setupCode: string) {
   const large = limit(20 * 1024 * 1024)
   // Only the pages that take files may be sent more.
   const takesFiles = ['/admin/extensions/install', '/admin/themes/install', '/admin/images']
-  // More than an image may be, so the page can say that it is too large.
-  const takesImage = /^\/(uploads|account\/avatar|s\/[^/]+\/new|t\/\d+\/reply|posts\/\d+\/edit)$/
+  // A bit more than a file may be, so the page can say that it is too large.
+  const upload: MiddlewareHandler = (c, next) => limit((Math.max(20, forum.settings.all.fileMb) + 5) * 1024 * 1024)(c, next)
+  const takesUpload = /^\/(uploads|account\/avatar|s\/[^/]+\/new|t\/\d+\/reply|posts\/\d+\/edit)$/
   // Written to disk as they arrive, after a check of who sends them.
   const takesBackup = ['/admin/system/upload', '/setup/restore']
-  app.use((c, next) => (takesBackup.includes(c.req.path) ? next() : (takesFiles.includes(c.req.path) || takesImage.test(c.req.path) ? large : small)(c, next)))
+  app.use((c, next) => (takesBackup.includes(c.req.path) ? next() : (takesFiles.includes(c.req.path) ? large : takesUpload.test(c.req.path) ? upload : small)(c, next)))
 
   /** What people can still send while they are suspended. */
   const mayAlways = /^\/(sign-in|sign-out|forgot|reset|confirm|account|auth)(\/|$)/
@@ -154,6 +167,7 @@ export function createApp(forum: Forum, setupCode: string) {
   forumRoutes(app, web)
   extensionRoutes(app, web)
   adminRoutes(app, web)
+  writingAdminRoutes(app, web)
   designRoutes(app, web)
   marketplaceRoutes(app, web)
   systemRoutes(app, web)

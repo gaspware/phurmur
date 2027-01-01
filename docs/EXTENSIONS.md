@@ -117,7 +117,7 @@ A topic or reply that waits for a moderator isn't there yet for extensions. Its 
 
 Forms sent from other sites are refused for you. **Check permissions in the handler**, not only where you show the button, and check `can('section.view', topic.sectionId)` before you show or change anything in a topic.
 
-`phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `image.upload` and `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
+`phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `image.upload`, `file.upload`, `tag.create` and `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
 
 ## Reading and writing the forum
 

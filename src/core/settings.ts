@@ -41,6 +41,11 @@ export type Settings = {
   guideDone: boolean
   /** The address extensions and themes are installed from. Empty turns it off. */
   marketplace: string
+  /** Shows what the page behind a link is about, and plays videos in posts. */
+  linkPreviews: boolean
+  /** The endings of files members may attach, and how large one may be. */
+  fileTypes: string[]
+  fileMb: number
   /** Turns off passwords here, so the outside service is the only way in. */
   oidcOnly: boolean
 }
@@ -51,6 +56,8 @@ const defaults: Settings = {
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
   oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false,
   dailyBackup: true, checkVersion: true, newVersion: null, lastVersion: '', guideDone: true,
+  linkPreviews: true, fileMb: 10,
+  fileTypes: ['pdf', 'txt', 'log', 'md', 'csv', 'json', 'xml', 'yml', 'yaml', 'diff', 'patch', 'zip', 'gz', '7z', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'mp3', 'ogg', 'mp4', 'webm'],
   marketplace: 'https://marketplace.gaspware.dev',
 }
 const secret: (keyof Settings)[] = ['smtpPassword', 'oidcClientSecret']

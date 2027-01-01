@@ -9,3 +9,33 @@ document.addEventListener('keydown', (e) => {
   close()
   open?.querySelector('summary').focus()
 })
+
+// Videos play where their card is. Nothing comes from the other site until someone presses Play.
+for (const card of document.querySelectorAll('.link-card[data-player]')) {
+  const button = card.querySelector('.play')
+  for (const x of card.querySelectorAll('[hidden]')) x.hidden = false
+  button.addEventListener('click', () => {
+    const frame = document.createElement('iframe')
+    Object.assign(frame, { src: card.dataset.player, title: card.querySelector('a').textContent, allowFullscreen: true, referrerPolicy: 'strict-origin-when-cross-origin' })
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
+    card.querySelector('img')?.remove()
+    button.replaceWith(frame)
+    frame.focus()
+  })
+}
+
+// Hidden text in a line shows after a click, or while it has the focus when there is no script.
+document.documentElement.classList.add('scripted')
+const show = (x) => x.classList.add('open')
+document.addEventListener('click', (e) => {
+  const hidden = e.target.closest?.('.body .spoiler:not(details, .open)')
+  if (!hidden || hidden.closest('.ProseMirror')) return
+  e.preventDefault()
+  show(hidden)
+})
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.body .spoiler:not(details, .open)')) {
+    e.preventDefault()
+    show(e.target)
+  }
+})

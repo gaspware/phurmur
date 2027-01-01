@@ -63,7 +63,7 @@ A block has a `type`, and optionally `data`, `variants`, `show` (`all`, `guests`
 
 | Group | Types |
 | --- | --- |
-| Community | `sections`, `latest-topics`, `unanswered`, `popular-topics`, `new-members`, `statistics`, `online`, `invitation` |
+| Community | `sections`, `latest-topics`, `unanswered`, `popular-topics`, `tags`, `new-members`, `statistics`, `online`, `invitation` |
 | Content | `banner`, `heading`, `text`, `image`, `button`, `buttons`, `card`, `cards`, `link-list`, `announcement` |
 | Layout | `columns` |
 | Forum | `brand`, `menu`, `site-bar`, `site-footer` |

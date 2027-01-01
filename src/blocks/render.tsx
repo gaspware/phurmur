@@ -8,7 +8,9 @@ import { readData, readVariants } from './types.ts'
 /** Which layout a page uses, and what it is about. Pages without one only get the header and footer. */
 export type View = { page: PageKind | 'own' | null; topic?: Topic | null; section?: Section | null; layout?: Layout
   /** The address of a feed with what this page lists. */
-  feed?: string }
+  feed?: string
+  /** What search engines and the previews other sites make of a link get to know about the page. */
+  meta?: { /** The one address of the page, without the origin. */ path: string; description?: string; image?: string | null; article?: boolean; /** As JSON-LD. */ data?: object } }
 
 /** Shows the blocks of one area. A block that fails is logged and left out. */
 export async function renderArea(web: Web, c: C, view: View, layout: Layout, area: string): Promise<Child[]> {

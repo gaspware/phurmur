@@ -5,6 +5,7 @@ import type { C, Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
 import { Author, Avatar, Time } from '../web/parts.tsx'
 import * as q from './queries.ts'
+import { tagPath, tagsOf } from './tags.ts'
 import { unreadOf, unreadSections } from './reading.ts'
 
 export const sectionColours = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const
@@ -20,6 +21,12 @@ export const Crumbs = ({ sections, home = '/' }: { sections: q.Section[]; home?:
   <nav class="crumbs" aria-label={t('Where you are')}><a href={home}>{t('All sections')}</a>{sections.map((s) => <> <span aria-hidden="true">›</span> <a href={`/s/${s.slug}`}>{s.name}</a></>)}</nav>
 )
 
+export const Tags = ({ tags }: { tags?: { name: string; slug?: string }[] }) => (!tags?.length ? null : (
+  <ul class="topic-tags" aria-label={t('Tags')}>
+    {tags.map(({ name, slug }) => <li>{slug ? <a href={tagPath({ slug })} rel="tag">{name}</a> : <span>{name}</span>}</li>)}
+  </ul>
+))
+
 export type SectionStyle = 'list' | 'cards' | 'compact' | 'grouped'
 export type TopicStyle = 'list' | 'cards' | 'compact'
 /** How lists look on this forum. The preview of the look editor shows its own choice. */
@@ -33,7 +40,7 @@ export const listStyles = (web: Pick<Web, 'forum'>, c: C) => {
  * sections below too, or a busy section would look empty.
  */
 export async function sectionList(db: Db, c: C, { sections, all, style }: { sections: q.SectionSummary[]; all: q.SectionSummary[]; style: SectionStyle }) {
-  const [latest, unread] = await Promise.all([q.latestTopics(db, all.map((s) => s.id)), unreadSections(db, c.var.who.user?.id)])
+  const [latest, unread] = await Promise.all([q.latestTopics(db, all.map((s) => s.id), c.var.who.user?.id), unreadSections(db, c.var.who.user?.id)])
   const info = (s: q.SectionSummary) => {
     const below = all.filter((x) => x.parentId === s.id)
     const both = [s, ...below]
@@ -125,9 +132,9 @@ export async function topicList(db: Db, c: C, { topics, style, sections, toUnrea
   topics: q.Topic[]; style: TopicStyle; sections?: q.Section[]; toUnread?: boolean
 }) {
   const ids = topics.map((x) => x.id)
-  const [unread, more] = await Promise.all([unreadOf(db, c.var.who.user?.id, ids), q.topicExtras(db, ids, style === 'cards')])
+  const [unread, more, tags] = await Promise.all([unreadOf(db, c.var.who.user?.id, ids), q.topicExtras(db, ids, style === 'cards'), tagsOf(db, ids)])
   const items = topics.map((x) => ({
-    x, ...more.get(x.id)!, isNew: unread.has(x.id), section: sections?.find((s) => s.id === x.sectionId), href: toUnread ? `/unread/${x.id}` : q.topicPath(x),
+    x, ...more.get(x.id)!, isNew: unread.has(x.id), tags: tags.get(x.id), section: sections?.find((s) => s.id === x.sectionId), href: toUnread ? `/unread/${x.id}` : q.topicPath(x),
   }))
   type Item = (typeof items)[number]
   const Title = ({ x, isNew, href }: Item) => (
@@ -148,6 +155,7 @@ export async function topicList(db: Db, c: C, { topics, style, sections, toUnrea
             {i.image && <a href={i.href} tabindex={-1} aria-hidden="true"><img src={i.image} alt="" loading="lazy" /></a>}
             <Title {...i} />
             {i.excerpt && <p>{i.excerpt}</p>}
+            <Tags tags={i.tags} />
             <p class="meta"><Avatar name={i.x.author} src={i.avatar} /> <span><Author name={i.x.author} /> · <Time at={i.x.lastPostAt} /> <Where {...i} /></span> <Replies {...i} /></p>
           </li>
         ))}
@@ -174,6 +182,7 @@ export async function topicList(db: Db, c: C, { topics, style, sections, toUnrea
           <div class="what">
             <Title {...i} />
             <p class="meta"><Where {...i} />{t('Started by')} <Author name={i.x.author} /> · <Time at={i.x.createdAt} /></p>
+            <Tags tags={i.tags} />
           </div>
           <Replies {...i} />
           <p class="last meta">

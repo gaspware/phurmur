@@ -5,7 +5,9 @@ import type { Config } from '../config.ts'
 import { connect, type Db, type Sql } from '../db/client.ts'
 import { migrate, needsUpdate } from '../db/migrate.ts'
 import { ExtensionHost } from '../extensions/host.ts'
+import { Previews } from '../forum/previews.ts'
 import * as q from '../forum/queries.ts'
+import { cleanTags } from '../forum/tags.ts'
 import { cleanUp, createUser, findMember } from '../members/queries.ts'
 import { Notices } from '../members/notices.ts'
 import { Backups } from '../backup/backups.ts'
@@ -31,6 +33,7 @@ export class Forum {
   readonly images: Images
   readonly uploads: Uploads
   readonly notices: Notices
+  readonly previews: Previews
   readonly themes: Themes
   readonly blocks: BlockTypes
   readonly marketplace: Marketplace
@@ -46,6 +49,7 @@ export class Forum {
     this.images = new Images(sql, join(config.dataDir, 'images'))
     this.uploads = new Uploads(sql, join(config.dataDir, 'uploads'))
     this.notices = new Notices(this)
+    this.previews = new Previews(this)
     this.themes = new Themes(this)
     this.blocks = new BlockTypes(this)
     this.marketplace = new Marketplace(this)
@@ -54,11 +58,13 @@ export class Forum {
     const own: Record<string, JobHandler> = {
       mail: (mail: Mail) => sendMail(this.settings.all, mail),
       notices: (data) => this.notices.mail(data),
+      'link-preview': (data) => this.previews.load(data),
     }
     this.jobs.handler = (name) => own[name] ?? this.ext.job(name)
     this.jobs.schedules = () => [{ name: 'clean-up', minutes: 60, run: async () => {
       await cleanUp(sql)
       await this.uploads.cleanUp()
+      await cleanTags(sql)
     } }, { name: 'marketplace', minutes: 24 * 60, run: () => this.marketplace.check() },
     ...(this.settings.all.checkVersion ? [{ name: 'version', minutes: 24 * 60, run: () => this.updates.check() }] : []),
     ...(this.settings.all.dailyBackup ? [{ name: 'backup', minutes: 24 * 60, run: () => this.dailyBackup() }] : []), ...this.ext.schedules()]
@@ -138,6 +144,7 @@ export class Forum {
     this.ext.emit(post.number === 1 ? 'topic.created' : 'reply.created', { topic, post })
     // Nothing that goes wrong here may look as if the post wasn't saved.
     await this.notices.written(topic, post).catch((err) => this.report('notifications', err))
+    await this.previews.want(post.body).catch((err) => this.report('link previews', err))
   }
 
   async createTopic(input: Parameters<typeof q.createTopic>[1]) {
@@ -154,12 +161,13 @@ export class Forum {
     return post
   }
 
-  async editPost(editorId: string, old: q.Post, next: { title: string | null; body: string }) {
+  async editPost(editorId: string, old: q.Post, next: { title: string | null; body: string; tags?: string[] }) {
     if (!(await q.editPost(this.sql, editorId, old, next))) return
     const [topic, post] = [await q.findTopic(this.sql, old.topicId), await q.findPost(this.sql, old.id)]
     if (!topic || !post || topic.state !== 'shown' || post.state !== 'shown') return
     this.ext.emit('post.edited', { topic, post })
     await this.notices.written(topic, post, old.body).catch((err) => this.report('notifications', err))
+    await this.previews.want(post.body).catch((err) => this.report('link previews', err))
   }
 
   async memberJoined(id: string) {

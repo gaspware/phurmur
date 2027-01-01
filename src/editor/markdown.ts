@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it'
 import { MarkdownParser, MarkdownSerializer, type MarkdownSerializerState, defaultMarkdownParser, defaultMarkdownSerializer, schema as base } from 'prosemirror-markdown'
 import { Schema, type Node } from 'prosemirror-model'
 import { tableNodes } from 'prosemirror-tables'
+import { spoilers } from '../core/spoiler.ts'
 
 /**
  * Turns Markdown into what the visual editor shows, and back. Posts stay stored as Markdown, so
@@ -35,6 +36,14 @@ export const schema = new Schema({
       parseDOM: [{ tag: 'img[src]', getAttrs: (dom: HTMLElement) => (upload.test(dom.getAttribute('src')!) ? { src: dom.getAttribute('src'), alt: dom.getAttribute('alt') } : false) }],
       toDOM: ({ attrs: { src, alt } }: Node) => (upload.test(src) ? ['img', { src, alt: alt ?? '' }] : ['span', { class: 'outside' }, alt || src]),
     })
+    .addToEnd('hidden_block', {
+      content: 'block+', group: 'block', defining: true, attrs: { title: { default: '' } },
+      parseDOM: [
+        { tag: 'div.spoiler-block', getAttrs: (dom: HTMLElement) => ({ title: dom.dataset.title ?? '' }) },
+        { tag: 'details.spoiler', getAttrs: (dom: HTMLElement) => ({ title: dom.querySelector('summary')?.textContent ?? '' }) }, { tag: 'summary', ignore: true },
+      ],
+      toDOM: (node: Node) => ['div', { class: 'spoiler-block', 'data-title': node.attrs.title }, 0],
+    })
     .append(tableNodes({ tableGroup: 'block', cellContent: 'paragraph', cellAttributes: { align } })),
   marks: (marks as any).update('link', {
     ...marks.get('link' as never) as object,
@@ -42,13 +51,18 @@ export const schema = new Schema({
     parseDOM: [{ tag: 'a[href]', getAttrs: (dom: HTMLElement) => (/^(https?:|mailto:|\/)/i.test(dom.getAttribute('href')!) ? { href: dom.getAttribute('href'), title: dom.getAttribute('title') } : false) }],
   }).append({
     strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }, { tag: 'strike' }], toDOM: () => ['s', 0] },
+    // First, so it goes around links and bold text.
+  }).prepend({
+    spoiler: { parseDOM: [{ tag: 'span.spoiler' }], toDOM: () => ['span', { class: 'spoiler' }, 0] },
   }),
 })
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
+spoilers(md)
 const parser = new MarkdownParser(schema, md, {
   ...defaultMarkdownParser.tokens,
   softbreak: { node: 'hard_break' }, hardbreak: { node: 'hard_break' }, s: { mark: 'strike' },
+  spoiler: { mark: 'spoiler' }, spoiler_block: { block: 'hidden_block', getAttrs: (token) => ({ title: token.info }) },
   table: { block: 'table' }, tr: { block: 'table_row' }, thead: { ignore: true }, tbody: { ignore: true },
   // As written, because Markdown in a description isn't shown.
   image: { node: 'image', getAttrs: (token) => ({ src: token.attrGet('src'), title: token.attrGet('title') || null, alt: token.content || null }) },
@@ -77,17 +91,17 @@ export function escape(text: string, atStart: boolean): string {
   const plain = (s: string, before: string, after: string) => s
     .replace(/[\\`*[\]~]/g, '\\$&')
     .replace(/_/g, (c, i: number) => (/[\p{L}\p{N}]/u.test(s[i - 1] ?? before) && /[\p{L}\p{N}]/u.test(s[i + 1] ?? after) ? c : `\\${c}`))
-    .replace(/&(?=#?\w+;)/g, '\\&').replace(/<(?=[a-z][^\s<>]*[:@]|$)/gi, '\\<')
+    .replace(/&(?=#?\w+;)/g, '\\&').replace(/\|(?=\|[^\s|])/g, '\\|').replace(/<(?=[a-z][^\s<>]*[:@]|$)/gi, '\\<')
   for (const m of text.matchAll(asIs)) {
     out += plain(text.slice(at, m.index), text[at - 1] ?? ' ', m[0][0]!) + m[0]
     at = m.index + m[0].length
   }
   out += plain(text.slice(at), text[at - 1] ?? ' ', ' ')
   if (!atStart) return out
-  return out.replace(/^\s+/, '').replace(/^(?=[-+](\s|$)|>|#{1,6}(\s|$)|=+\s*$|[|:]?\s*:?-+[-|:\s]*$)/, '\\').replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
+  return out.replace(/^\s+/, '').replace(/^(?=[-+](\s|$)|>|#{1,6}(\s|$)|:::|=+\s*$|[|:]?\s*:?-+[-|:\s]*$)/, '\\').replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
 }
 
-type Inner = MarkdownSerializerState & { inlineContext: { text: string } | null; inAutolink?: boolean }
+type Inner = MarkdownSerializerState & { inlineContext: { text: string } | null; inAutolink?: boolean; closed: Node | null }
 const lineStart = (state: MarkdownSerializerState) => /(^|\n)$/.test((state as Inner).inlineContext?.text ?? '')
 const { link } = defaultMarkdownSerializer.marks as unknown as { link: { open: Function; close: Function } }
 const serializer = new MarkdownSerializer({
@@ -105,6 +119,16 @@ const serializer = new MarkdownSerializer({
     while (next < parent.childCount && parent.child(next).type === node.type) next++
     if (next === parent.childCount || lineStart(state)) return
     state.write(parent.type.name === 'heading' ? ' ' : '\n')
+  },
+  hidden_block: (state, node) => {
+    state.write(`:::spoiler ${node.attrs.title}`.trimEnd())
+    state.ensureNewLine()
+    state.renderContent(node)
+    // Otherwise an empty line comes before the end.
+    ;(state as Inner).closed = null
+    state.ensureNewLine()
+    state.write(':::')
+    state.closeBlock(node)
   },
   table: (state, node) => {
     const lines: string[] = []
@@ -128,6 +152,7 @@ const serializer = new MarkdownSerializer({
   },
 }, {
   ...defaultMarkdownSerializer.marks,
+  spoiler: { open: '||', close: '||', mixable: true, expelEnclosingWhitespace: true },
   strike: { open: '~~', close: '~~', mixable: true, expelEnclosingWhitespace: true },
   link: {
     mixable: true,

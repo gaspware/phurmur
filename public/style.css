@@ -279,8 +279,8 @@ h1 .avatar { width: 3.5rem; height: 3.5rem; font-size: 1.5rem; }
 .since { display: flex; align-items: center; gap: 1rem; margin: 0 0 1rem; color: var(--ph-quiet); font-size: .9rem; }
 .since::before, .since::after { content: ""; flex: 1; border-top: 1px solid var(--ph-line); }
 .write .row button { margin-top: .5rem; }
-.write .images { font-size: .95rem; }
-.write .images label { margin: 0; }
+.write .uploads { font-size: .95rem; }
+.write .uploads label { margin: 0; }
 .write textarea { resize: vertical; }
 .write { grid-template-columns: minmax(0, 1fr); max-width: 50rem; }
 .write > label { display: inline-block; }
@@ -288,6 +288,48 @@ h1 .avatar { width: 3.5rem; height: 3.5rem; font-size: 1.5rem; }
 .write .swap:hover { text-decoration: underline; }
 .write .by-script { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .is-visual .plain-only, .is-visual #body-help { display: none; }
+
+/* Hidden text, files, and what is behind a link */
+.body span.spoiler { border-radius: .25rem; background: color-mix(in srgb, var(--ph-text) 16%, var(--ph-panel)); }
+.body span.spoiler:not(.open, .ProseMirror *) { background: color-mix(in srgb, var(--ph-quiet) 70%, var(--ph-panel)); color: transparent; cursor: pointer; }
+.body span.spoiler:not(.open, .ProseMirror *) * { visibility: hidden; }
+html:not(.scripted) .body span.spoiler:focus { background: color-mix(in srgb, var(--ph-text) 16%, var(--ph-panel)); color: inherit; }
+html:not(.scripted) .body span.spoiler:focus * { visibility: visible; }
+.body details.spoiler { margin-block: .7em; padding: .1rem 1rem; background: var(--ph-background); border: 1px solid var(--ph-line); border-radius: var(--small-radius); }
+.body details.spoiler > summary, .ignored > summary { padding-block: .5rem; cursor: pointer; }
+.body details.spoiler > summary { font-weight: 600; }
+.ignored { margin-inline: 1.1rem; color: var(--ph-quiet); }
+.ignored > .body { padding-inline: 0; color: var(--ph-text); }
+.body a.file { display: inline-flex; align-items: center; gap: .5rem; max-width: 100%; padding: .4rem .8rem; background: var(--ph-background); border: 1px solid var(--ph-line); border-radius: var(--small-radius); font-weight: 600; text-decoration: none; }
+.body a.file::before { content: ""; flex: none; width: .8rem; height: 1rem; border: 2px solid currentColor; border-radius: .15rem .35rem .15rem .15rem; }
+.body a.file:hover { border-color: currentColor; }
+.link-card { display: flex; flex-wrap: wrap; margin-block: .9em; max-width: 40rem; overflow: hidden; background: var(--ph-background); border: 1px solid var(--ph-line); border-radius: var(--ph-radius); position: relative; }
+.body .link-card > img { flex: 0 1 11rem; width: 11rem; min-width: 0; object-position: center; max-height: none; object-fit: cover; border-radius: 0; }
+@media (max-width: 36rem) { .body .link-card > img { flex: 1 1 100%; max-height: 9rem; } }
+.link-card > div { flex: 1 1 14rem; min-width: 0; padding: .7rem 1rem; }
+.body .link-card p { margin: 0; }
+.link-card p + p { margin-top: .25rem; font-size: .92rem; color: var(--ph-quiet); }
+.link-card a { font-weight: 650; text-decoration: none; }
+.link-card a:hover { text-decoration: underline; }
+.body .link-card.video > img, .link-card iframe { max-height: none; flex: 1 1 100%; width: 100%; aspect-ratio: 16 / 9; border: 0; }
+.link-card.video > div { flex-basis: 100%; }
+.link-card .play { position: absolute; inset: 0 0 auto; margin: auto; aspect-ratio: 16 / 9; width: 100%; font-size: 0; background: none; border: 0; cursor: pointer; }
+.link-card .play[hidden] { display: none; }
+.link-card .play:first-child { position: relative; background: #111; }
+.link-card .play::before { content: ""; position: absolute; inset: 0; margin: auto; width: 4rem; height: 4rem; border-radius: 50%; background: rgb(0 0 0 / .72); box-shadow: 0 0 0 2px rgb(255 255 255 / .85); }
+.link-card .play::after { content: ""; position: absolute; inset: 0; margin: auto; width: 1.3rem; height: 1.5rem; translate: .15rem 0; background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.link-card .play:hover::before { background: var(--ph-accent); }
+
+.topic-tags, .tag-choices { display: flex; flex-wrap: wrap; gap: .3rem .4rem; margin: .35rem 0 0; padding: 0; list-style: none; font-size: .85rem; }
+.topic-tags li > *, .write .tag-choices button { display: inline-block; margin: 0; padding: .12rem .6rem; font: inherit; color: var(--ph-quiet); background: color-mix(in srgb, var(--ph-quiet) 11%, transparent); border: 0; border-radius: 1rem; text-decoration: none; overflow-wrap: anywhere; }
+.topic-tags a:hover, .write .tag-choices button:hover { color: var(--ph-text); background: color-mix(in srgb, var(--ph-quiet) 22%, transparent); }
+h1 + .topic-tags { margin: -.3rem 0 .9rem; font-size: .9rem; }
+.topic-tags.all { gap: .5rem; font-size: 1rem; }
+.topic-tags.all a { padding: .35rem .9rem; color: var(--ph-text); }
+.tag-choices:empty { display: none; }
+.write .tag-choices button { padding-block: .25rem; cursor: pointer; }
+.tools [aria-pressed=true] { color: var(--ph-link); }
+.tools [aria-pressed=true] .svg path { fill: currentColor; }
 
 /* The visual editor. What is written in it looks as it will in the topic. */
 .editor-box { position: relative; background: var(--ph-panel); border: 1px solid var(--ph-quiet); border-radius: var(--small-radius); }
@@ -314,6 +356,7 @@ h1 .avatar { width: 3.5rem; height: 3.5rem; font-size: 1.5rem; }
 .ProseMirror :is(.mention, .address) { color: var(--ph-link); }
 .ProseMirror .address { text-decoration: underline; }
 .ProseMirror .outside { padding: .1rem .4rem; color: var(--ph-link); border: 1px dashed var(--ph-line); border-radius: .3rem; }
+.ProseMirror .spoiler-block { margin-block: .7em; padding: .1rem 1rem; background: color-mix(in srgb, var(--ph-text) 7%, var(--ph-panel)); border: 1px dashed var(--ph-quiet); border-radius: var(--small-radius); }
 .ProseMirror li > p:first-child { margin-block: 0; }
 .ProseMirror td p, .ProseMirror th p { margin: 0; }
 .ProseMirror .selectedCell { background: color-mix(in srgb, var(--ph-link) 15%, transparent); }
