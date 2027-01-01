@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { excerpt, renderMarkdown } from '../src/core/markdown.ts'
@@ -79,6 +80,25 @@ test('sections: icon, colour and order', async () => {
   await move('sails', 'down')
   assert.deepEqual(await order(), ['board', 'sails', 'engines'])
   assert.equal((await bo.post(`/admin/sections/${await idOf('sails')}/order`, { way: 'up' })).status, 404)
+
+  // Dragging puts a section anywhere, also into or out of another.
+  const drag = async (slug: string, parent: string, before: string) => f.admin.post(`/admin/sections/${await idOf(slug)}/order`, { parent: parent && await idOf(parent), before: before && await idOf(before) })
+  const mains = async () => (await f.sql<{ slug: string }[]>`SELECT slug FROM sections WHERE parent_id IS NULL ORDER BY position, id`).map((s) => s.slug)
+  const before = await mains()
+  assert.equal((await drag('engines', 'boats', 'board')).status, 303)
+  assert.deepEqual(await order(), ['engines', 'board', 'sails'])
+  await drag('engines', '', 'boats')
+  assert.deepEqual(await order(), ['board', 'sails'])
+  assert.deepEqual(await mains(), before.flatMap((s) => (s === 'boats' ? ['engines', s] : [s])))
+  await drag('engines', 'boats', '')
+  assert.deepEqual(await order(), ['board', 'sails', 'engines'])
+  assert.deepEqual(await mains(), before)
+  assert.match((await drag('boats', 'general', '')).text, /holds others/)
+  assert.match((await drag('general', 'sails', '')).text, /can’t hold others/)
+  assert.match((await drag('sails', 'sails', '')).text, /can’t hold others/)
+  assert.match((await drag('sails', 'boats', 'general')).text, /have changed in the meantime/)
+  assert.match((await f.admin.post(`/admin/sections/${await idOf('sails')}/order`, { parent: 'x', before: '' })).text, /can’t hold others/)
+  assert.deepEqual(await order(), ['board', 'sails', 'engines'])
   const { text } = await bo.get('/sections')
   assert.ok(text.indexOf('General') < text.indexOf('Boats'))
 })
@@ -116,4 +136,11 @@ test('text from a post', () => {
   const html = renderMarkdown('| a | b |\n| :-: | --: |\n| 1 | 2 |')
   assert.match(html, /<td class="align-center">1<\/td>\s*<td class="align-right">2/)
   assert.doesNotMatch(html, /style=/)
+})
+
+test('every script and style sheet in public/ can be fetched', async () => {
+  // The visual editor is only there after a build.
+  for (const name of (await readdir('public')).filter((x) => /\.(js|css)$/.test(x))) {
+    assert.equal((await f.visitor().get(`/${name}`)).status, 200, name)
+  }
 })

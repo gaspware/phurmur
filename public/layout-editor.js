@@ -1,3 +1,4 @@
+import { between, dragging } from './drag.js'
 import { data, debounce, h, previewDocument, previewEvents, refresh, send, startPreview, t } from './preview.js'
 
 const root = document.getElementById('layout')
@@ -97,8 +98,9 @@ function pathOf(list, index) {
 
 // Drawing
 
-let dragging = null
-const line = h('li', { class: 'drop' })
+/** What the rows and lists on the page stand for: a block's place, the type of a new block, or a list. */
+let behind = new WeakMap()
+const stands = (node, for_) => (behind.set(node, for_), node)
 
 function drawList(list, label) {
   const items = list.map((block, index) => {
@@ -106,15 +108,12 @@ function drawList(list, label) {
     const isChosen = chosen?.list === list && chosen.index === index
     const slots = Object.entries(block.slots)
     return h('li', { class: isChosen ? 'item chosen' : 'item' },
-      h('div', {
-        class: 'item-row', draggable: true,
-        dragstart: (e) => { dragging = here; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', nameOf(block)); e.stopPropagation() },
-        dragend: () => { dragging = null; line.remove() },
-      },
+      stands(h('div', { class: 'item-row', 'data-drag': '' },
+      h('span', { class: 'grip', 'aria-hidden': 'true' }),
       h('button', { type: 'button', class: 'item-name', 'aria-expanded': String(isChosen), click: () => { chosen = isChosen ? null : here; adding = null; lastField = null; draw() } },
         nameOf(block), hint(block) && h('span', { class: 'meta' }, ` ${hint(block)}`), block.show !== 'all' && [' ', h('span', { class: 'tag' }, block.show === 'guests' ? t('Visitors') : t('Members'))]),
       h('button', { type: 'button', class: 'icon', 'aria-label': t('Move {block} up', { block: nameOf(block) }), disabled: index === 0, click: () => move(here, { list, index: index - 1 }) }, '↑'),
-      h('button', { type: 'button', class: 'icon', 'aria-label': t('Move {block} down', { block: nameOf(block) }), disabled: index === list.length - 1, click: () => move(here, { list, index: index + 2 }) }, '↓')),
+      h('button', { type: 'button', class: 'icon', 'aria-label': t('Move {block} down', { block: nameOf(block) }), disabled: index === list.length - 1, click: () => move(here, { list, index: index + 2 }) }, '↓')), here),
       isChosen && drawSettings(block, here),
       slots.map(([name, inner]) => h('div', { class: 'slot' }, drawList(inner, slotName(name)))))
   })
@@ -123,35 +122,16 @@ function drawList(list, label) {
     h('div', { class: 'area-head' }, h('strong', {}, label),
       h('button', { type: 'button', class: 'link', 'aria-expanded': String(open), 'aria-label': t('Add a block to {area}', { area: label }), click: () => { adding = open ? null : list; draw() } }, open ? t('Cancel') : t('Add block'))),
     open && drawPalette(list),
-    h('ul', {
-      class: 'items',
-      dragover: (e) => {
-        if (!dragging || holds(dragging.list[dragging.index], list)) return
-        e.preventDefault()
-        e.stopPropagation()
-        const rows = [...e.currentTarget.children].filter((x) => x !== line)
-        const after = rows.find((r) => e.clientY < r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2)
-        e.currentTarget.insertBefore(line, after ?? null)
-      },
-      drop: (e) => {
-        if (!dragging) return
-        e.preventDefault()
-        e.stopPropagation()
-        const index = [...e.currentTarget.children].indexOf(line)
-        const from = dragging
-        dragging = null
-        if (index >= 0) move(from, { list, index })
-      },
-    }, items, !items.length && h('li', { class: 'meta empty' }, t('Empty'))))
+    stands(h('ul', { class: 'items' }, items, !items.length && h('li', { class: 'meta empty' }, t('Empty'))), list))
 }
 
 function drawPalette(list) {
   const groups = Map.groupBy(Object.entries(types), ([, b]) => b.category)
   return h('div', { class: 'palette' }, [...groups].map(([category, blocks]) => h('fieldset', {}, h('legend', {}, t(category)),
-    blocks.map(([type, b]) => h('button', {
-      type: 'button', title: b.description,
+    blocks.map(([type, b]) => stands(h('button', {
+      type: 'button', title: b.description, 'data-drag': '',
       click: () => change(() => { list.push(newBlock(type)); chosen = { list, index: list.length - 1 }; adding = null }),
-    }, b.name)))))
+    }, b.name), { type })))))
 }
 
 let nextId = 0
@@ -239,11 +219,28 @@ async function save() {
 }
 
 const lists = h('div')
+dragging(lists, {
+  over(row, x, y) {
+    const ul = document.elementFromPoint(x, y)?.closest('.items')
+    const list = ul && behind.get(ul)
+    const from = behind.get(row)
+    if (!list || (from.list && holds(from.list[from.index], list))) return null
+    const { index, line } = between(ul, [...ul.children].filter((r) => r.matches('.item')), y)
+    return { to: { list, index }, line }
+  },
+  drop(row, to) {
+    const from = behind.get(row)
+    if (from.list) {
+      if (from.list !== to.list || (to.index !== from.index && to.index !== from.index + 1)) move(from, to)
+    } else change(() => { to.list.splice(to.index, 0, newBlock(from.type)); chosen = to; adding = null })
+  },
+})
 /** Draws everything again. Focus stays on the same control, so the keyboard keeps working. */
 function draw() {
   const active = document.activeElement
   const label = lists.contains(active) && (active.getAttribute('aria-label') ?? active.id)
   nextId = 0
+  behind = new WeakMap()
   lists.replaceChildren(...areas.map((a) => drawList(layout[a.id], a.name)))
   if (label) [...lists.querySelectorAll('button, input, select, textarea')].find((x) => (x.getAttribute('aria-label') ?? x.id) === label)?.focus()
   drawStatus()
