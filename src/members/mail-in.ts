@@ -69,10 +69,23 @@ export function ownWords(text: string): string {
   return lines.join('\n').trim()
 }
 
-/** For mail programs that send only HTML. Everything but the words goes. */
-const plain = (html: string) => html.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '').replace(/<blockquote[\s\S]*<\/blockquote>/gi, '\n')
-  .replace(/<(br|\/p|\/div|\/li|\/h\d)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '')
-  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '’').replace(/&amp;/g, '&')
+/** For mail programs that send only HTML. Everything but the words goes. No pattern here starts over at each "<", so a strange email can't keep the forum busy. */
+export function plain(html: string): string {
+  const small = html.replace(/[A-Z]+/g, (x) => x.toLowerCase())
+  let kept = ''
+  let at = 0
+  for (const m of small.matchAll(/<(style|script|head|blockquote)(?=[\s>])/g)) {
+    if (m.index < at) continue
+    const close = `</${m[1]}>`
+    // A quote can hold others, so all of it goes.
+    const end = m[1] === 'blockquote' ? small.lastIndexOf(close) : small.indexOf(close, m.index)
+    if (end < m.index) break
+    kept += `${html.slice(at, m.index)}${m[1] === 'blockquote' ? '\n' : ''}`
+    at = end + close.length
+  }
+  return (kept + html.slice(at)).replace(/<(br|\/p|\/div|\/li|\/h\d)\b[^<>]*>/gi, '\n').replace(/<[^<>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '’').replace(/&amp;/g, '&')
+}
 
 /** Sent by a program, such as an out-of-office note or a message that came back. Answering those goes on forever. */
 const automatic = ({ headers }: Email) => headers.some(({ key, value }) =>

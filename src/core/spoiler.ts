@@ -2,7 +2,7 @@ import type MarkdownIt from 'markdown-it'
 
 // Hidden text: ||inside a line||, and blocks between :::spoiler and :::. Also used by the visual editor.
 
-const OPEN = /^:::spoiler(?:[ \t]+(.*?))?[ \t]*$/
+const OPEN = /^:::spoiler(?![^ \t])(.*)$/s
 const CLOSE = /^:::[ \t]*$/
 /** What ends a run of plain text. The same as in markdown-it, and | for spoilers. */
 const SPECIAL = /[\n!#$%&*+\-:<=>@[\\\]^_`{|}~]/g
@@ -48,7 +48,7 @@ export function spoilers(md: InstanceType<typeof MarkdownIt>) {
     const token = state.push('spoiler_block_open', 'details', 1)
     token.block = true
     token.map = [start, end]
-    token.info = open[1] ?? ''
+    token.info = open[1]!.trim()
     const { parentType, lineMax } = state
     state.lineMax = end
     state.md.block.tokenize(state, start + 1, end)
@@ -63,5 +63,21 @@ export function spoilers(md: InstanceType<typeof MarkdownIt>) {
 /** For where hidden text would otherwise be read by accident: messages, excerpts and pictures in lists. */
 export const withoutSpoilers = (source: string, instead: string) => source
   .replace(/(^|\n)([> \t]*):::spoiler[^]*?(\n[> \t]*:::[ \t]*(?=\n|$)|$)/g, `$1$2${instead}`)
+  .split(/(\n\s*\n)/).map((part) => withoutInline(part, instead)).join('')
+
+/** In one paragraph. When a mark has no end there, the later ones have none either, so each letter is read only once. */
+function withoutInline(text: string, instead: string): string {
   // In a table each | has a \ before it.
-  .replace(/(?:\\?\|){2}(?=[^\s|\\])(?:(?!\n\s*\n)[^])+?(?<=[^\s\\])(?:\\?\|){2}/g, instead)
+  const open = /(?:\\?\|){2}(?=[^\s|\\])/g
+  const close = /(?<=[^\s\\])(?:\\?\|){2}/g
+  let kept = ''
+  let at = 0
+  for (;;) {
+    open.lastIndex = at
+    const start = open.exec(text)
+    close.lastIndex = open.lastIndex + 1
+    if (!start || !close.exec(text)) return kept + text.slice(at)
+    kept += text.slice(at, start.index) + instead
+    at = close.lastIndex
+  }
+}

@@ -5,8 +5,10 @@ import { after, before, test } from 'node:test'
 import { unzipSync } from 'fflate'
 import { fetchPublic, isPublic } from '../src/core/fetch-public.ts'
 import { excerpt, loneLinks, renderMarkdown } from '../src/core/markdown.ts'
+import { kindOf } from '../src/core/images.ts'
 import { withoutSpoilers } from '../src/core/spoiler.ts'
 import { playerOf, readPage } from '../src/forum/previews.ts'
+import { plain } from '../src/members/mail-in.ts'
 import { readTags, tagSlug } from '../src/forum/tags.ts'
 import { testForum, type TestForum } from './helpers.ts'
 
@@ -200,6 +202,24 @@ test('what a page says about itself', () => {
   assert.match(playerOf('https://vimeo.com/76979871')!.player, /player\.vimeo\.com\/video\/76979871/)
   for (const url of ['https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ', 'https://youtu.be/"><script>', 'https://vimeo.com/about']) assert.equal(playerOf(url), null)
   assert.deepEqual(loneLinks('https://a.test/1\n\nsee https://a.test/2\n\n> https://a.test/3\n\n[x](https://a.test/4)\n\n<https://a.test/5>'), ['https://a.test/1', 'https://a.test/5'])
+})
+
+test('texts made to keep the forum busy', () => {
+  // Each of these once took from seconds to hours, and everyone had to wait.
+  const quick = (what: string, run: () => unknown) => {
+    const start = performance.now()
+    run()
+    assert.ok(performance.now() - start < 1000, what)
+  }
+  for (const piece of ['<!--', '<script ', '<meta ', '<meta "', '<title', '<']) quick(piece, () => readPage({ url: 'https://a.test/', type: 'text/html', data: Buffer.from(piece.repeat(500_000 / piece.length)) }))
+  quick('long name', () => readPage({ url: 'https://a.test/', type: 'text/html', data: Buffer.from(`<meta ${'a'.repeat(500_000)}>`) }))
+  quick('comments before a picture', () => assert.equal(kindOf(Buffer.from('<!---->'.repeat(280))), null))
+  quick('spoiler title', () => renderMarkdown(`:::spoiler ${' '.repeat(19_000)}\u2028`))
+  quick('spoilers without an end', () => withoutSpoilers('||a '.repeat(5000), ''))
+  for (const piece of ['<', '<style ', '<br ', '<blockquote>']) quick(`email ${piece}`, () => plain(piece.repeat(2_000_000 / piece.length)))
+  assert.equal(plain('<head><title>x</title></head><p>Hi &amp; bye</p><STYLE>a</STYLE><blockquote>q<blockquote>r</blockquote></blockquote>z'), 'Hi & bye\n\nz')
+  assert.equal(kindOf(Buffer.from('<?xml version="1.0"?>\n<!-- a --> <!-- b -->\n<svg xmlns="x">')), 'svg')
+  assert.equal(readPage({ url: 'https://a.test/', type: 'text/html', data: Buffer.from('İİİ<script>"<title>no</title>"</script><title>Yes</title>') })?.title, 'Yes')
 })
 
 test('a link by itself becomes a card', async () => {
