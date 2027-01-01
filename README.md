@@ -115,7 +115,7 @@ Members of the Moderators group moderate every section. To let someone moderate 
 
 **Admin → Look** has colours, fonts and how sections and topics are listed: as a classic list, cards, compact, or with the main sections as headings. **Admin → Sections** gives a section its emoji and colour. **Admin → Layout** moves the blocks.
 
-Posts are written in a visual editor and stored as Markdown. People who like writing Markdown can switch to it above the field.
+Posts are written in a visual editor and stored as Markdown. People who like writing Markdown can switch to it in the **+** menu.
 
 ## Develop
 
