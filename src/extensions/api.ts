@@ -84,6 +84,9 @@ export type RouteResult =
   /** Shows the ordinary "page not found". */
   | null
 
+/** With a title, it is shown above the body. Null shows the forum's own front page instead. */
+export type FrontPageResult = { title?: string; body: Html } | { redirect: string } | null
+
 export type ExtensionApi = {
   readonly id: string
   readonly version: string
@@ -137,6 +140,11 @@ export type ExtensionApi = {
   /** Needs "pages". Addresses are /x/<extension id>/<path>, and :name matches one part. */
   route: (method: 'GET' | 'POST', path: string, handle: (request: RouteRequest) => Awaitable<RouteResult>) => void
   url: (path: string) => string
+  /**
+   * Needs "pages". Something the admin can choose as the front page of the forum. An extension can offer several, such as a magazine
+   * and a blog. It is at /, with the query of the address, and gets the whole width between the header and the footer.
+   */
+  frontPage: (def: { id: string; name: string; description?: string; render: (request: Viewer & { query: Record<string, string> }) => Awaitable<FrontPageResult> }) => void
   /** Adds one of its pages to the menu for admins, for moderators, or for every member under their picture. With a permission, only those who have it, in any section, see the link. */
   link: (def: { place: 'admin' | 'moderation' | 'menu'; label: string; path: string; permission?: string }) => void
   /** The picture and name of a member, as everywhere on the forum. Takes a post too. */
@@ -147,8 +155,8 @@ export type ExtensionApi = {
   /** Only what everyone who can see the section sees, so nothing waiting or hidden. */
   topics: {
     get: (id: string) => Promise<Topic | null>
-    /** At most 100. offset skips that many. */
-    newest: (options?: { sectionId?: string; sectionIds?: string[]; memberId?: string; limit?: number; offset?: number }) => Promise<Topic[]>
+    /** At most 100. offset skips that many. With pinned, only those that are pinned or only the others. */
+    newest: (options?: { sectionId?: string; sectionIds?: string[]; memberId?: string; pinned?: boolean; limit?: number; offset?: number }) => Promise<Topic[]>
     /** Those of the ids that can be shown, in the same order. */
     list: (ids: string[]) => Promise<Topic[]>
     url: (topic: Topic, postNumber?: number) => string

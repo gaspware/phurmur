@@ -1252,5 +1252,14 @@
   "This line needs a question, a | and an answer: {line}": "Denne linjen trenger et spørsmål, en | og et svar: {line}",
   "{n} sections belong to extensions": "{n} kategorier hører til utvidelser",
   "{n} section belongs to an extension": "{n} kategori hører til en utvidelse",
-  "Make sections of its own, and decide who can see and lead them": "Lage egne kategorier, og bestemme hvem som kan se og lede dem"
+  "Make sections of its own, and decide who can see and lead them": "Lage egne kategorier, og bestemme hvem som kan se og lede dem",
+  "The blocks you choose under Layout, such as the sections and the newest topics.": "Blokkene du velger under Oppsett, for eksempel kategoriene og de nyeste emnene.",
+  "The forum": "Forumet",
+  "One of your own pages.": "En av dine egne sider.",
+  "What people see first. With anything but the forum, the forum moves to /forum and gets a link at the top.": "Det folk ser først. Velger du noe annet enn forumet, flytter forumet til /forum og får en lenke øverst.",
+  "The one you chose isn’t here right now, so people see the forum. It comes back when its extension or page does.": "Den du valgte er ikke her akkurat nå, så folk ser forumet. Den kommer tilbake når utvidelsen eller siden gjør det.",
+  "Look at it": "Se på den",
+  "Change it": "Endre den",
+  "Extensions can add more, and you can make your own under Pages.": "Utvidelser kan legge til flere, og du kan lage dine egne under Sider.",
+  "That one isn’t here any more. Choose another.": "Den er ikke her lenger. Velg en annen."
 }

@@ -15,6 +15,8 @@ export type Settings = {
   theme: string
   headerLinks: Link[]
   footerLinks: Link[]
+  /** What is at /. Empty for the blocks of the front page, page:<id> for a page of the admin's own, or <extension>:<id>. */
+  frontPage: string
   /** Whether people can sign up here with an email address. */
   signUp: boolean
   smtpHost: string
@@ -75,7 +77,7 @@ export type Settings = {
 }
 
 const defaults: Settings = {
-  name: 'Phurmur', language: 'en', logo: '', theme: 'starter', headerLinks: [], footerLinks: [],
+  name: 'Phurmur', language: 'en', logo: '', theme: 'starter', frontPage: '', headerLinks: [], footerLinks: [],
   signUp: false, approveFirst: 1, newcomerLinks: 1, newcomerPerHour: 5, heldWords: [],
   signUpQuestions: [], blockedDomains: [], checkSpammers: false, renames: true,
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',

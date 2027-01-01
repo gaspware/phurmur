@@ -6,7 +6,7 @@ import { Notice, Problem } from '../web/parts.tsx'
 /** What all admin pages share. */
 export function createShell(web: Web) {
   const groups = (c: C) => [
-    [t('Design'), [['/admin', t('Forum')], ['/admin/look', t('Look')], ['/admin/layout', t('Layout')], ['/admin/pages', t('Pages')], ['/admin/images', t('Images')], ['/admin/themes', t('Themes')]]],
+    [t('Design'), [['/admin', t('Forum')], ['/admin/look', t('Look')], ['/admin/front', t('Front page')], ['/admin/layout', t('Layout')], ['/admin/pages', t('Pages')], ['/admin/images', t('Images')], ['/admin/themes', t('Themes')]]],
     [t('Community'), [['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')], ['/admin/moderation', t('Moderation')], ['/admin/posts', t('Posts')], ['/admin/tags', t('Tags')], ['/admin/statistics', t('Statistics')]]],
     [t('Running it'), [
       ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],

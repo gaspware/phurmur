@@ -2,6 +2,7 @@ import { raw } from 'hono/html'
 import { areaNames, areas, ownAreas, pageNames, readLayout, type Layout, type PageKind } from '../blocks/layout.ts'
 import { isLanguage, languageNames, t } from '../core/i18n.ts'
 import { formatLinks, parseLinks } from '../core/settings.ts'
+import { forumPath } from '../forum/front.tsx'
 import { findPage, listPages, type OwnPage } from '../forum/pages.ts'
 import { findTopics, listSections, slugify, topicPath } from '../forum/queries.ts'
 import { choices, colourNames, fontId, fonts, hardToRead, isColour, joinLooks, readLook, type Look } from '../themes/look.ts'
@@ -183,7 +184,7 @@ export function designRoutes(app: App, web: Web) {
     if (key === 'profile') return `/u/${encodeURIComponent(c.var.who.user!.username)}`
     if (key === 'topic') return findTopics(sql, { limit: 1 }).then(([x]) => (x ? topicPath(x) : null))
     if (key === 'section') return listSections(sql).then(([s]) => (s ? `/s/${s.slug}` : null))
-    return '/'
+    return forumPath(forum)
   }
   /** The kinds of pages to see a look on. */
   const previewPages = async (c: C) => {
@@ -258,6 +259,42 @@ export function designRoutes(app: App, web: Web) {
     if (!Object.hasOwn(areas, key)) return web.notFound(c)
     await themes.resetLayout(key as PageKind)
     return saved(c, `/admin/layout/${key}`)
+  })
+
+  // The front page
+
+  const frontPage = async (c: C, problem?: string) => {
+    const now = forum.settings.all.frontPage
+    const choices: { id: string; name: string; help?: string; from?: string; edit?: string }[] = [
+      { id: '', name: t('The forum'), help: t('The blocks you choose under Layout, such as the sections and the newest topics.'), edit: '/admin/layout/home' },
+      ...[...forum.ext.frontPages].map(([id, x]) => ({ id, name: x.name, help: x.description, from: x.from, edit: `/admin/extensions/${x.extension}` })),
+      ...(await listPages(sql)).filter((p) => p.published).map((p) => ({ id: `page:${p.id}`, name: p.title, help: t('One of your own pages.'), edit: `/admin/layout/page-${p.id}` })),
+    ]
+    const gone = now !== '' && !choices.some((x) => x.id === now)
+    return show(c, t('Front page'), (
+      <>
+        <p>{t('What people see first. With anything but the forum, the forum moves to /forum and gets a link at the top.')}</p>
+        {gone && <p class="notice">{t('The one you chose isn’t here right now, so people see the forum. It comes back when its extension or page does.')}</p>}
+        <form method="post" class="stack">
+          {choices.map((x) => (
+            <div class="panel front-choice">
+              <label class="check"><input type="radio" name="front" value={x.id} required checked={x.id === now} /> <span><strong>{x.name}</strong>{x.from && <> <span class="tag">{x.from}</span></>}{x.help && <><br /><span class="meta">{x.help}</span></>}</span></label>
+              <p class="row"><a href={x.id === now ? '/' : `/?front=${encodeURIComponent(x.id)}`}>{t('Look at it')}</a>{x.edit && <a href={x.edit}>{t('Change it')}</a>}</p>
+            </div>
+          ))}
+          <button>{t('Save')}</button>
+        </form>
+        <p class="meta">{t('Extensions can add more, and you can make your own under Pages.')}</p>
+      </>
+    ), problem)
+  }
+  app.get('/admin/front', (c) => frontPage(c))
+  app.post('/admin/front', async (c) => {
+    const id = (await web.form(c)).get('front')
+    const known = id === '' || forum.ext.frontPages.has(id) || (await listPages(sql)).some((p) => p.published && id === `page:${p.id}`)
+    if (!known) return frontPage(c, t('That one isn’t here any more. Choose another.'))
+    await forum.settings.save(sql, { frontPage: id })
+    return saved(c, '/admin/front')
   })
 
   // Own pages

@@ -6,6 +6,7 @@ import { parseLinks } from '../core/settings.ts'
 import { t, tn } from '../core/i18n.ts'
 import { renderMarkdown } from '../core/markdown.ts'
 import type { BlockContext } from '../extensions/api.ts'
+import { forumPath } from '../forum/front.tsx'
 import * as q from '../forum/queries.ts'
 import { listTags } from '../forum/tags.ts'
 import { sectionList, Tags, topicList, type SectionStyle, type TopicStyle } from '../forum/parts.tsx'
@@ -330,7 +331,10 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
       schema: { fields: [text('links', t('Links'), { type: 'select', options: [{ value: 'header', label: t('Header links') }, { value: 'footer', label: t('Footer links') }] })] },
       render: ({ links }) => {
         const { headerLinks, footerLinks } = forum.settings.all
-        const list = links === 'footer' ? footerLinks : headerLinks
+        const path = forumPath(forum)
+        // With another front page, nothing else leads to the forum itself.
+        const lost = path !== '/' && !headerLinks.some((l) => l.url === path)
+        const list = links === 'footer' ? footerLinks : lost ? [{ label: t('Forum'), url: path }, ...headerLinks] : headerLinks
         return list.length ? <nav aria-label={links === 'footer' ? t('Footer') : t('Main')}><Links links={list} /></nav> : null
       },
     },

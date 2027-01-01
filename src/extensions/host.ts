@@ -43,6 +43,7 @@ type Loaded = {
   routes: Route[]
   links: Parameters<ExtensionApi['link']>[0][]
   home?: { label: string; path: string }
+  frontPages: Parameters<ExtensionApi['frontPage']>[0][]
   jobs: Map<string, (data: any) => unknown>
   schedules: { name: string; minutes: number; run: () => unknown }[]
   stop: (() => unknown)[]
@@ -266,7 +267,7 @@ export class ExtensionHost {
     }
     const x: Loaded = {
       manifest, dir, assets: `/x-assets/${row.id}/${row.folder?.split('/')[1] ?? manifest.version}/`, sql: partial.sql,
-      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], links: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
+      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], links: [], frontPages: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
     }
     partial.x = x
     const module = (await import(pathToFileURL(join(dir, manifest.entry)).href)) as { default?: Setup }
@@ -335,6 +336,11 @@ export class ExtensionHost {
         x.routes.push({ method, parts: splitPath(path), handle })
       },
       url: (path) => `/x/${id}/${splitPath(path).join('/')}`,
+      frontPage: (def) => {
+        need('pages')
+        if (!/^[a-z][a-z0-9-]{0,40}$/.test(def.id) || x.frontPages.some((p) => p.id === def.id)) throw new Error(`"${def.id}" is taken, or not a valid id for a front page`)
+        x.frontPages.push(def)
+      },
       link: (def) => {
         need('pages')
         x.links.push(def)
@@ -343,8 +349,8 @@ export class ExtensionHost {
       summary: (text, length = 200) => ({ text: excerpt(text, length), image: firstImage(text) }),
       topics: {
         get: async (topicId) => shown(await q.findTopic(forum.sql, topicId)),
-        newest: ({ sectionId, sectionIds, memberId, limit = 20, offset = 0 } = {}) => q.findTopics(forum.sql, {
-          sections: sectionId ? [sectionId] : sectionIds, authorId: memberId, limit: Math.min(limit, 100), offset,
+        newest: ({ sectionId, sectionIds, memberId, pinned, limit = 20, offset = 0 } = {}) => q.findTopics(forum.sql, {
+          sections: sectionId ? [sectionId] : sectionIds, authorId: memberId, pinned, limit: Math.min(limit, 100), offset,
         }),
         list: async (ids) => {
           const found = new Map((await q.findTopics(forum.sql, { ids, limit: ids.length })).map((topic) => [topic.id, topic]))
@@ -544,6 +550,14 @@ export class ExtensionHost {
   spaceHome(id: string) {
     const x = this.#loaded.find((x) => x.manifest.id === id)
     return x?.home ? { home: `/x/${id}/${splitPath(x.home.path).join('/')}`, label: translator(x.languages).t(x.home.label) } : null
+  }
+
+  /** What the admin can choose as the front page, by the value of the setting. */
+  get frontPages() {
+    return new Map<string, { extension: string; from: string; name: string; description?: string; render: Loaded['frontPages'][0]['render'] }>(this.#loaded.flatMap((x) => x.frontPages.map((def) => {
+      const { t } = translator(x.languages)
+      return [`${x.manifest.id}:${def.id}`, { extension: x.manifest.id, from: t(x.manifest.name), name: t(def.name), description: def.description && t(def.description), render: def.render }] as const
+    })))
   }
 
   findRoute(method: string, id: string, path: string) {

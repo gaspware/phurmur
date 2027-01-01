@@ -51,7 +51,7 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 | Capability | Allows |
 | --- | --- |
 | `content.write` | `phurmur.topics.create`, `phurmur.posts.reply` |
-| `pages` | `phurmur.route` |
+| `pages` | `phurmur.route`, `phurmur.link`, `phurmur.frontPage` |
 | `spaces` | `phurmur.spaces` |
 | `database` | `phurmur.sql`, and `.sql` files in the `migrations` folder |
 | `jobs` | `phurmur.jobs` |
@@ -136,6 +136,14 @@ Forms sent from other sites are refused for you. **Check permissions in the hand
 
 `phurmur.link({ place, label, path, permission })` puts one of your pages in the menu for admins (`place: 'admin'`) or moderators (`place: 'moderation'`), or in the menu every member has under their picture (`place: 'menu'`). With a permission, only those who have it in some section see the link.
 
+`phurmur.frontPage({ id, name, description, render })` offers the admin another front page for the forum, under **Admin → Front page**. Offer several when people may want different ones, such as a magazine and a blog. The design is yours: it gets the whole width between the header and the footer. `render({ query, member, admin, can })` returns one of:
+
+- `{ title, body }`, where the title is optional and shown above the body
+- `{ redirect }`, such as to `/` when `query.page` is past the last page
+- `null` when there is nothing to show. People then see the forum's own front page, as they do when yours fails or the extension is off.
+
+It is at `/`, and `/?page=2` and the like reach it as `query`. Visitors see it too, so check `can('section.view', id)`. The forum itself is at `/forum` then. Never change the `id`.
+
 `phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `image.upload`, `file.upload`, `tag.create`, `message.send` and `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
 
 ## Reading and writing the forum
@@ -144,7 +152,7 @@ Reads don't check permissions, so ask `can` before showing the result. They leav
 
 A topic has `pinned` and `locked`. A moderator can move a topic to another section or merge it into another one. A post keeps its `id` then, but gets a new `topicId` and `number`.
 
-- `phurmur.topics`: `get(id)`, `list(ids)`, `newest({ sectionId, sectionIds, memberId, limit, offset })`, `url(topic, postNumber)`, `create({ sectionId, memberId, title, body })`
+- `phurmur.topics`: `get(id)`, `list(ids)`, `newest({ sectionId, sectionIds, memberId, pinned, limit, offset })` (with `pinned`, only those that are pinned or only the others), `url(topic, postNumber)`, `create({ sectionId, memberId, title, body })`
 - `phurmur.posts`: `get(id)`, `first(topicIds)` with the first post of each topic by the topic's id, `reply({ topicId, memberId, body })`, and for what members write or moderators do in your own forms:
   - `check({ sectionId, memberId, text })` applies the spam limits to text that isn't a post. It gives `problem`, a message for the member, or `hold`, the reason a post like it would wait for a moderator. Refuse the text then, unless the member may `moderate` the section.
   - `moderated({ post, memberId, what })` adds a line to the moderators' log. Use it when a moderator changes something that belongs to someone else.
