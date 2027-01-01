@@ -14,7 +14,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 8. **0.8 Running it** (done): setup guide, news about new versions, a backup before each upgrade, backup and restore, download or delete my data, security review.
 9. **0.9 Usability and design** (done): the forum feels modern, easy and intuitive, on a phone as well as a computer. The admin chooses how sections and subsections are listed: classic list, cards, compact, or grouped under headings. Topic lists get the same kind of choice. Posts are written in a visual editor that shows the text as it will be published, with buttons for headings, bold, lists, links, quotes, code, tables and images. Posts stay stored as Markdown, and the plain text box stays for those who prefer it or have no JavaScript.
 10. **0.10 Beta**: the first real community opens on it. Before that: a Compose file and guide for Coolify, and a header and footer shared with the community's other sites (done).
-11. **0.11 Finding and keeping**: tags on topics, saving posts for later, ignoring a member, hidden spoiler text, files other than images, link previews and embedded video, and a sitemap and previews for search engines and shared links.
+11. **0.11 Finding and keeping** (done): tags on topics, saving posts for later, ignoring a member, hidden spoiler text, files other than images, link previews and embedded video, and a sitemap and previews for search engines and shared links.
 12. **0.12 Private and safe**: private messages between two or more members, and two-step sign-in with an app or a passkey.
 13. **0.13 Live**: new posts and notifications without reloading, push notifications, email summaries, and replying by email.
 14. **0.14 Growing**: trust levels that give members more rights by themselves, statistics for admins, an API for other programs, and more languages.
@@ -45,6 +45,13 @@ Later: paid extensions, import from other forum software.
 - **Deleting your own post hides it**, so moderators can still see what was said.
 - **Search uses PostgreSQL**, without word forms of one language, so it works for all. The start of a word is enough.
 - **One message per topic** until the member has been there again, and none about what they read within two minutes.
+- **Other files are only ever downloaded.** They are stored without their name and sent as an attachment, so a file can't act as a page of the forum. The admin chooses the kinds and the largest size.
+- **The server reads what is behind a link**, once, and keeps the picture, so the other site learns nothing about readers. It only reads from the open internet: every address is checked after the name is looked up, and again after each redirect, so a link can't reach the server's own network. Only links with a line to themselves get a card.
+- **Videos load when someone presses Play.** Before that the page contacts nobody. Only YouTube and Vimeo play inside a topic.
+- **Hidden text stays hidden where it can't be covered**: in emails, feeds, search results, lists and link previews. Someone who reads the source of the page can always see it.
+- **Tags count only what the reader can see**, so the name of a tag used in a hidden section doesn't show.
+- **Ignoring is private and partial.** Topics leave the lists and posts are folded, but both can be opened, or a conversation would make no sense. Moderators can't be ignored, and see everything in the sections they moderate.
+- **Sitemap, feeds and data for search engines hold what visitors see**, whoever asks.
 - **Updates are never installed by themselves.** The admin is told and presses the button, because an extension is trusted code.
 - **Updates only come from where the package came from.** Another marketplace, or a file, can hold something else under the same id.
 - **The checksum comes from the marketplace too**, so it protects against a damaged or swapped file, not against a marketplace that was taken over. Signed listings can be added later.

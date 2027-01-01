@@ -1,4 +1,5 @@
 import type { Db } from '../db/client.ts'
+import { notIgnored } from '../members/ignores.ts'
 import { topicColumns, type Reader, readable, type Topic } from './queries.ts'
 
 /** Topics without a new post for this long count as read, so the list stays useful and quick. */
@@ -8,7 +9,7 @@ const DAYS = 60
 const isUnread = (db: Db, userId: string) => db`(t.state = 'shown' AND t.last_post_at > greatest(
   now() - ${DAYS} * interval '1 day',
   (SELECT all_read_at FROM users WHERE id = ${userId}),
-  (SELECT read_at FROM topic_reads WHERE user_id = ${userId} AND topic_id = t.id)))`
+  (SELECT read_at FROM topic_reads WHERE user_id = ${userId} AND topic_id = t.id)) AND ${notIgnored(db, 't', userId)})`
 
 /** Which of these topics have something new. */
 export const unreadOf = async (db: Db, userId: string | undefined, topicIds: string[]) => new Set(!userId || !topicIds.length ? []

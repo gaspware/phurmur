@@ -1,6 +1,6 @@
 {
   "name": "phurmur",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "description": "Self-hosted community platform with extensions and themes",
   "license": "MPL-2.0",
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
+    "entities": "^8.1.0",
     "fflate": "^0.8.4",
     "hono": "^5.0.7",
     "markdown-it": "^15.3.0",

@@ -2,7 +2,9 @@ import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { addressed } from '../core/markdown.ts'
+import { withoutSpoilers } from '../core/spoiler.ts'
 import type { Db } from '../db/client.ts'
+import { ignoredBy } from './ignores.ts'
 import { postPath, type Post, type Topic } from '../forum/queries.ts'
 
 export type Kind = 'reply' | 'mention' | 'quote' | 'approved' | 'extension'
@@ -70,7 +72,7 @@ export class Notices {
     // Only posts in this topic, so a made-up quote of something elsewhere tells nobody.
     if (quoted.length) for (const { id } of await sql<{ id: string }[]>`
       SELECT DISTINCT author_id AS id FROM posts WHERE id = ANY (${quoted}::bigint[]) AND topic_id = ${topic.id} AND author_id IS NOT NULL`) kinds.set(id, 'quote')
-    if (post.authorId) kinds.delete(post.authorId)
+    if (post.authorId) for (const id of [post.authorId, ...(await ignoredBy(sql, post.authorId))]) kinds.delete(id)
     if (!kinds.size) return
     const allowed = await this.#allowed([...kinds.keys()], topic.sectionId)
     for (const kind of ['reply', 'mention', 'quote'] as const) await this.#add(kind, [...kinds].filter(([id, k]) => k === kind && allowed.has(id)).map(([id]) => id), topic, post)
@@ -104,7 +106,8 @@ export class Notices {
     for (const n of rows) {
       if (!allowed.has(n.userId) || (n.about === 'mentions' && n.kind === 'reply')) continue
       const stop = `${config.origin}/unsubscribe/${unsubscribeToken(vault, { user: n.userId, topic: n.kind === 'reply' ? n.topicId : null })}`
-      const start = n.body.length > 1500 ? `${n.body.slice(0, 1500)}…` : n.body
+      const body = withoutSpoilers(n.body, `(${t('Hidden text')})`)
+      const start = body.length > 1500 ? `${body.slice(0, 1500)}…` : body
       const text = start.replaceAll('](/', `](${config.origin}/`)
       await this.forum.mail({
         to: n.email,

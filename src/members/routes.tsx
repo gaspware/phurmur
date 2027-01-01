@@ -3,11 +3,12 @@ import { checkPassword, hashPassword } from '../core/crypto.ts'
 import { t } from '../core/i18n.ts'
 import { mailReady } from '../core/mail.ts'
 import { MAX_AVATAR } from '../core/uploads.ts'
+import { listIgnored, mayBeIgnored, setIgnored } from './ignores.ts'
 import { findTopics, listSections, topicPath } from '../forum/queries.ts'
 import type { App, C, Web } from '../web/context.tsx'
 import { listWarnings } from '../moderation/queries.ts'
 import { version } from '../web/version.ts'
-import { Avatar, Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
+import { Author, Avatar, Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
 import { deleteMember, exportMember } from './data.ts'
 import * as outside from './outside.ts'
 import {
@@ -295,7 +296,7 @@ export function memberRoutes(app: App, web: Web) {
   ] as const
   const accountPage = async (c: C, problem?: string, notice?: string) => {
     const user = c.var.who.user!
-    const warnings = await listWarnings(sql, user.id)
+    const [warnings, ignored] = await Promise.all([listWarnings(sql, user.id), listIgnored(sql, user.id)])
     const connected = (await sql`SELECT 1 FROM outside_accounts WHERE user_id = ${user.id} AND issuer LIKE ${`${settings().oidcIssuer.replace(/\/$/, '')}%`}`).length > 0
     return web.page(c, t('Account'), (
       <>
@@ -310,7 +311,7 @@ export function memberRoutes(app: App, web: Web) {
             {user.warnings > 0 && <form method="post" action="/account/warnings"><button class="button">{t('I have read this')}</button></form>}
           </>
         )}
-        <p><a href="/drafts">{t('Your drafts')}</a></p>
+        <p><a href="/drafts">{t('Your drafts')}</a> · <a href="/saved">{t('Saved posts')}</a></p>
         <h2>{t('Picture')}</h2>
         <div class="row">
           <Avatar name={user.username} src={user.avatar} />
@@ -341,6 +342,18 @@ export function memberRoutes(app: App, web: Web) {
                 <button class="button">{t('Connect {service}', { service: outsideLabel() })}</button>
               </form>
             )}
+          </>
+        )}
+        {ignored.length > 0 && (
+          <>
+            <h2>{t('Members you ignore')}</h2>
+            <ul>
+              {ignored.map((x) => (
+                <li><form method="post" action={`/u/${encodeURIComponent(x.username)}/ignore`} class="row">
+                  <Author name={x.username} /><input type="hidden" name="back" value="account" /><button class="link" name="ignore" value="no">{t('Stop ignoring')}</button>
+                </form></li>
+              ))}
+            </ul>
           </>
         )}
         {user.hasPassword && passwordsOn() && (
@@ -455,6 +468,18 @@ export function memberRoutes(app: App, web: Web) {
     return c.json(await suggestMembers(sql, q))
   })
 
+  app.post('/u/:username/ignore', async (c) => {
+    const { user } = c.var.who
+    if (!user) return web.toSignIn(c)
+    const member = await findMember(sql, { username: c.req.param('username') })
+    if (!member || member.id === user.id) return web.notFound(c)
+    const f = await web.form(c)
+    const on = f.get('ignore') === 'yes'
+    if (on && !(await mayBeIgnored(forum, member.id))) return web.message(c, 403, t('You can’t ignore {name}', { name: member.username }), t('Moderators and admins have to be able to reach everyone.'))
+    await setIgnored(sql, user.id, member.id, on)
+    return c.redirect(f.get('back') === 'account' ? '/account' : `/u/${encodeURIComponent(member.username)}`, 303)
+  })
+
   app.get('/u/:username', async (c) => {
     const member = await findMember(sql, { username: c.req.param('username') })
     if (!member) return web.notFound(c)
@@ -462,6 +487,9 @@ export function memberRoutes(app: App, web: Web) {
     const topics = await findTopics(sql, { sections: visible, authorId: member.id, limit: 10 })
     const added = await sql<{ groupId: string }[]>`SELECT group_id AS "groupId" FROM user_groups WHERE user_id = ${member.id}`
     const groups = forum.permissions.groupsOf(added.map((g) => g.groupId)).filter((g) => g.system !== 'members')
+    const { user } = c.var.who
+    const ignored = !!user && (await listIgnored(sql, user.id)).some((x) => x.id === member.id)
+    const mayIgnore = ignored || (!!user && user.id !== member.id && (await mayBeIgnored(forum, member.id)))
     const [extra] = await forum.ext.slot('profile', [member], web.slotContext(c))
     return web.page(c, member.username, (
       <>
@@ -471,6 +499,12 @@ export function memberRoutes(app: App, web: Web) {
         </p>
         {extra}
         {c.var.who.can('members.warn') && c.var.who.user!.id !== member.id && <p><a href={`/u/${encodeURIComponent(member.username)}/moderate`}>{t('Warn or suspend')}</a></p>}
+        {mayIgnore && (
+          <form method="post" action={`/u/${encodeURIComponent(member.username)}/ignore`}>
+            {ignored ? <p>{t('You ignore {name}. Their topics stay out of your lists, their posts are folded, and you get no notifications about them.', { name: member.username })}</p> : null}
+            <button class="button quiet" name="ignore" value={ignored ? 'no' : 'yes'} title={ignored ? undefined : t('You see less of what they write. They aren’t told.')}>{ignored ? t('Stop ignoring') : t('Ignore')}</button>
+          </form>
+        )}
         <h2>{t('Latest topics')}</h2>
         {topics.length ? <ul>{topics.map((x) => <li><a href={topicPath(x)}>{x.title}</a></li>)}</ul> : <p>{t('None yet.')}</p>}
         <p><a href={`/search?order=newest&author=${encodeURIComponent(member.username)}`}>{t('Everything they wrote')}</a></p>

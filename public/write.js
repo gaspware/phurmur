@@ -49,7 +49,7 @@ for (const form of document.querySelectorAll('form.write')) {
     let timer
     let request
     const [kind, id] = form.dataset.draft.split('=')
-    const text = () => JSON.stringify([title?.value ?? '', body.value])
+    const text = () => JSON.stringify([title?.value ?? '', form.elements.tags?.value ?? '', body.value])
     let saved = text()
     const save = async () => {
       if (leaving || text() === saved) return
@@ -57,7 +57,7 @@ for (const form of document.querySelectorAll('form.write')) {
       request = new AbortController()
       try {
         const res = await fetch('/drafts', {
-          method: 'POST', signal: request.signal, body: new URLSearchParams({ [kind]: id, title: title?.value ?? '', body: body.value }),
+          method: 'POST', signal: request.signal, body: new URLSearchParams({ [kind]: id, title: title?.value ?? '', tags: form.elements.tags?.value ?? '', body: body.value }),
         })
         if (res.ok) {
           saved = now
@@ -93,10 +93,10 @@ for (const form of document.querySelectorAll('form.write')) {
   }
   const add = async (files) => {
     for (const file of files) {
-      say(t('Adding the image…'))
+      say(t('Adding the file…'))
       try {
         const data = new FormData()
-        data.set('image', await shrink(file, MAX_SIDE))
+        data.set('file', /^image\//.test(file.type) ? await shrink(file, MAX_SIDE) : file)
         const res = await fetch('/uploads', { method: 'POST', body: data })
         const answer = await res.json()
         if (answer.problem) say(answer.problem)
@@ -110,7 +110,7 @@ for (const form of document.querySelectorAll('form.write')) {
     }
   }
   // For the visual editor, in src/editor/editor.ts.
-  form.addImages = add
+  form.addFiles = add
 
   // Quoting without leaving the page. Words chosen in the post are quoted alone.
   for (const link of form.id === 'reply' ? document.querySelectorAll('a[data-quote]') : []) {
@@ -137,28 +137,68 @@ for (const form of document.querySelectorAll('form.write')) {
     })
   }
 
-  if (form.dataset.images) {
-    const images = (list) => [...(list ?? [])].filter((f) => /^image\/(png|jpeg|webp|gif)$/.test(f.type))
-    const input = form.elements.image
+  const { images, files } = form.dataset
+  for (const name of ['image', 'file']) {
+    const input = form.elements[name]
+    if (!input) continue
     input.addEventListener('change', async () => {
-      await add(images(input.files))
+      await add([...input.files])
       input.value = ''
     })
-    form.querySelector('button[value=image]').hidden = true
-    form.querySelector('.images').classList.add('by-script')
+    form.querySelector(`button[value=${name}]`).hidden = true
+    input.closest('.uploads').classList.add('by-script')
+  }
+  if (images || files) {
+    const wanted = (list) => [...(list ?? [])].filter((f) => (/^image\/(png|jpeg|webp|gif)$/.test(f.type) ? images : files))
     body.addEventListener('paste', (e) => {
-      const files = images(e.clipboardData.files)
+      const list = wanted(e.clipboardData.files)
       // Text copied from a word processor comes with a picture of itself.
-      if (!files.length || e.clipboardData.getData('text/plain')) return
+      if (!list.length || e.clipboardData.getData('text/plain')) return
       e.preventDefault()
-      add(files)
+      add(list)
     })
     body.addEventListener('dragover', (e) => e.dataTransfer.types.includes('Files') && e.preventDefault())
     body.addEventListener('drop', (e) => {
-      const files = images(e.dataTransfer.files)
-      if (!files.length) return
+      const list = wanted(e.dataTransfer.files)
+      if (!list.length) return
       e.preventDefault()
-      add(files)
+      add(list)
+    })
+  }
+
+  // Tags that exist, to choose from. The field itself works without them.
+
+  const tags = form.elements.tags
+  if (tags) {
+    const box = form.querySelector('[data-tags]')
+    const list = () => tags.value.split(',').map((x) => x.trim()).filter(Boolean)
+    let timer
+    const show = async () => {
+      // The one being written is after the last comma.
+      const word = tags.value.split(',').at(-1).trim()
+      try {
+        const res = await fetch(`/tags/suggest?q=${encodeURIComponent(word)}`)
+        const names = res.ok ? await res.json() : []
+        if (word !== tags.value.split(',').at(-1).trim()) return
+        const had = list().map((x) => x.toLowerCase())
+        box.replaceChildren(...names.filter((x) => !had.includes(x.toLowerCase()) || x.toLowerCase() === word.toLowerCase() && x !== word).map((name) => {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.textContent = name
+          button.addEventListener('click', () => {
+            const all = tags.value.split(',').slice(0, -1).map((x) => x.trim()).filter(Boolean)
+            tags.value = `${[...all, name].join(', ')}, `
+            tags.dispatchEvent(new Event('input', { bubbles: true }))
+            tags.focus()
+          })
+          return button
+        }))
+      } catch { /* They can still be written out. */ }
+    }
+    tags.addEventListener('focus', show)
+    tags.addEventListener('input', () => {
+      clearTimeout(timer)
+      timer = setTimeout(show, 150)
     })
   }
 }

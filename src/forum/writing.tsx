@@ -10,16 +10,18 @@ import { Author, Field, Problem, Time } from '../web/parts.tsx'
 import { version } from '../web/version.ts'
 import { type Found, visiblePost, visibleSection, visibleTopic } from './access.ts'
 import { dropDraft, findDraft, listDrafts, saveDraft, type Place } from './drafts.ts'
-import { Crumbs } from './parts.tsx'
+import { Crumbs, Tags } from './parts.tsx'
 import * as q from './queries.ts'
 import { renderBodies } from './render.ts'
+import { readTags, tagsOf, unknownTags } from './tags.ts'
 import { writeTexts } from './texts.ts'
 
 export const MAX_BODY = 20_000
 const MAX_TITLE = 150
+const MAX_TAG_TEXT = 300
 
 /** What a form for writing shows: the text so far, and what came of the button that was pressed. */
-export type Written = { title?: string; body: string; problem?: string; notice?: Child; preview?: string }
+export type Written = { title?: string; tags?: string; body: string; problem?: string; notice?: Child; preview?: string }
 
 export const mayReply = (topic: q.Topic, reader: q.Reader) => reader.moderator || (topic.state === 'shown' && !topic.locked)
 const isOwn = ({ user, can }: Who, { topic, post, section }: Found & { post: q.Post }) =>
@@ -68,6 +70,14 @@ export function createWriting(web: Web) {
     return { problem: theirs.problem, hold: moderator ? undefined : (own.hold ?? theirs.hold) }
   }
 
+  /** The tags someone wrote with a topic, or why they can't be used. */
+  async function checkTags(c: C, sectionId: string, text: string, before: string[] = []): Promise<{ names: string[]; problem?: string }> {
+    const read = readTags(text)
+    if (read.problem || c.var.who.can('tag.create', sectionId)) return read
+    const unknown = (await unknownTags(sql, read.names)).filter((x) => !before.includes(x))
+    return unknown.length ? { names: [], problem: t('You can only use tags that exist already. These don’t: {tags}', { tags: unknown.join(', ') }) } : read
+  }
+
   /** Stores an image and answers with the Markdown that shows it. */
   async function addImage(c: C, file: File | null): Promise<string> {
     const { user, can } = c.var.who
@@ -79,25 +89,40 @@ export function createWriting(web: Web) {
     return `![${alt || t('Image')}](/uploads/${name})`
   }
 
+  /** Stores any file, and answers with the Markdown that shows an image or links to another file. */
+  async function addFile(c: C, file: File | null): Promise<string> {
+    const { user, can } = c.var.who
+    if (file && (/^image\/(png|jpeg|webp|gif)$/.test(file.type) || /\.(png|jpe?g|webp|gif)$/i.test(file.name))) return addImage(c, file)
+    if (!user || !can('file.upload')) throw new Error(t('You can’t add files here.'))
+    if (!file?.size) throw new Error(t('Choose a file first.'))
+    if (!web.limits.upload.take(user.id)) throw new Error(t('You have added many files. Wait an hour and try again.'))
+    const { fileTypes: types, fileMb: mb } = forum.settings.all
+    return forum.uploads.addFile(user.id, new Uint8Array(await file.arrayBuffer()), file.name, { types, mb })
+  }
+
   /** Does what the other buttons of the form say. Null when the text should be published. */
-  async function handle(c: C, f: Awaited<ReturnType<Web['form']>>, text: { title?: string; body: string }, place: Place | null): Promise<Written | null> {
+  async function handle(c: C, f: Awaited<ReturnType<Web['form']>>, text: { title?: string; tags?: string; body: string }, place: Place | null): Promise<Written | null> {
     const userId = c.var.who.user!.id
-    switch (f.get('action')) {
-      case 'preview': return { ...text, preview: (await renderBodies(sql, [text.body.slice(0, MAX_BODY)]))[0] }
-      case 'image': try {
-        const image = await addImage(c, f.file('image'))
-        return { ...text, body: `${text.body}${text.body && '\n\n'}${image}\n\n` }
+    const action = f.get('action')
+    switch (action) {
+      case 'preview': {
+        const body = text.body.slice(0, MAX_BODY)
+        return { ...text, preview: (await renderBodies(sql, [body], { cards: await forum.previews.cards([body]) }))[0] }
+      }
+      case 'image': case 'file': try {
+        const added = action === 'image' ? await addImage(c, f.file('image')) : await addFile(c, f.file('file'))
+        return { ...text, body: `${text.body}${text.body && '\n\n'}${added}\n\n` }
       } catch (err) {
         return { ...text, problem: (err as Error).message }
       }
       case 'draft':
         if (!place) return null
-        if (text.body.length > MAX_BODY || (text.title ?? '').length > MAX_TITLE) return { ...text, problem: t('Write a message of at most 20,000 characters.') }
-        await saveDraft(sql, userId, place, { title: text.title ?? '', body: text.body })
+        if (text.body.length > MAX_BODY || (text.title ?? '').length > MAX_TITLE || (text.tags ?? '').length > MAX_TAG_TEXT) return { ...text, problem: t('Write a message of at most 20,000 characters.') }
+        await saveDraft(sql, userId, place, { title: text.title ?? '', tags: text.tags, body: text.body })
         return { ...text, notice: t('Draft saved. It is here when you come back.') }
       case 'discard':
         if (place) await dropDraft(sql, userId, place)
-        return { title: text.title === undefined ? undefined : '', body: '' }
+        return { title: text.title === undefined ? undefined : '', tags: '', body: '' }
       default: return null
     }
   }
@@ -106,7 +131,7 @@ export function createWriting(web: Web) {
   async function startText(c: C, place: Place, quoted?: { post: q.Post } | null): Promise<Written> {
     const draft = await findDraft(sql, c.var.who.user!.id, place)
     const start: Written = draft
-      ? { title: draft.title, body: draft.body, notice: <>{t('This is your draft from')} <Time at={draft.updatedAt} />.</> } : { body: '' }
+      ? { title: draft.title, tags: draft.tags, body: draft.body, notice: <>{t('This is your draft from')} <Time at={draft.updatedAt} />.</> } : { body: '' }
     if (!quoted) return start
     return { ...start, body: `${start.body}${start.body && '\n\n'}${quoteOf(quoted.post)}` }
   }
@@ -115,22 +140,29 @@ export function createWriting(web: Web) {
   const WriteForm = ({ c, v, label, button, place, action, title, id }: {
     c: C; v: Written; label: string; button: string; place: Place | null; action?: string; title?: boolean; id?: string
   }) => {
-    const images = c.var.who.can('image.upload')
+    const [images, files] = [c.var.who.can('image.upload'), c.var.who.can('file.upload') && forum.settings.all.fileTypes.length > 0]
     return (
       <>
         {v.preview !== undefined && (
           <section class="post preview" aria-label={t('Preview')}>
             <header><span>{t('Preview')}</span></header>
             {title && v.title && <h2>{v.title}</h2>}
+            {v.tags && <Tags tags={readTags(v.tags).names.map((name) => ({ name }))} />}
             <div class="body">{raw(v.preview)}</div>
           </section>
         )}
         <form method="post" action={action} enctype="multipart/form-data" class="stack write" id={id}
           data-draft={place ? (place.topicId ? `topic=${place.topicId}` : `section=${place.sectionId}`) : undefined}
-          data-images={images ? 'yes' : undefined}>
+          data-images={images ? 'yes' : undefined} data-files={files ? 'yes' : undefined}>
           <Problem text={v.problem} />
           {v.notice && <p class="notice" role="status">{v.notice}</p>}
           {title && <Field name="title" label={t('Title')} value={v.title} required maxlength={MAX_TITLE} />}
+          {title && (
+            <>
+              <Field name="tags" label={t('Tags')} value={v.tags} maxlength={MAX_TAG_TEXT} autocomplete="off" help={t('Up to five words others can find the topic by, with commas between them.')} />
+              <div class="tag-choices" data-tags></div>
+            </>
+          )}
           <Field name="body" label={label} value={v.body} rows={9} required maxlength={MAX_BODY}
             help={t('You can use Markdown: **bold**, `code`, > quote, and lists. Write @name to mention someone.')} />
           <div class="row">
@@ -141,10 +173,17 @@ export function createWriting(web: Web) {
             <span class="meta" role="status" data-status></span>
           </div>
           {images && (
-            <div class="row images">
+            <div class="row uploads">
               <label for="image">{t('Image')}</label>
               <input id="image" name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
               <button class="quiet" name="action" value="image" formnovalidate>{t('Add image')}</button>
+            </div>
+          )}
+          {files && (
+            <div class="row uploads">
+              <label for="file">{t('File')}</label>
+              <input id="file" name="file" type="file" accept={forum.settings.all.fileTypes.map((x) => `.${x}`).join(',')} />
+              <button class="quiet" name="action" value="file" formnovalidate>{t('Add file')}</button>
             </div>
           )}
         </form>
@@ -154,11 +193,11 @@ export function createWriting(web: Web) {
       </>
     )
   }
-  return { mayNot, check, addImage, handle, startText, WriteForm }
+  return { mayNot, check, checkTags, addFile, handle, startText, WriteForm }
 }
 export type Writing = ReturnType<typeof createWriting>
 
-export function writingRoutes(app: App, web: Web, { mayNot, check, addImage, handle, startText, WriteForm }: Writing, crumbHome: () => string) {
+export function writingRoutes(app: App, web: Web, { mayNot, check, checkTags, addFile, handle, startText, WriteForm }: Writing, crumbHome: () => string) {
   const { forum } = web
   const { sql } = forum
 
@@ -183,13 +222,15 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, addImage, han
     if (!section) return web.notFound(c)
     if (!user || !can('topic.create', section.id)) return mayNot(c)
     const f = await web.form(c)
-    const text = { title: f.get('title').replace(/\s+/g, ' '), body: f.get('body') }
+    const text = { title: f.get('title').replace(/\s+/g, ' '), tags: f.get('tags'), body: f.get('body') }
     const place = { sectionId: section.id }
     const other = await handle(c, f, text, place)
     if (other) return newTopicPage(c, section, other)
-    const { problem, hold } = await check(c, { ...place, ...text, postId: null })
+    const tags = await checkTags(c, section.id, text.tags)
+    if (tags.problem) return newTopicPage(c, section, { ...text, problem: tags.problem })
+    const { problem, hold } = await check(c, { ...place, title: text.title, body: text.body, postId: null })
     if (problem) return newTopicPage(c, section, { ...text, problem })
-    const topic = await forum.createTopic({ ...place, authorId: user.id, hold, ...text })
+    const topic = await forum.createTopic({ ...place, authorId: user.id, hold, ...text, tags: tags.names })
     await dropDraft(sql, user.id, place)
     return c.redirect(q.topicPath(topic), 303)
   })
@@ -211,7 +252,9 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, addImage, han
   ), v.problem ? 400 : 200)
   app.get(`/posts/:id${ID}/edit`, async (c) => {
     const found = await findEditable(c)
-    return found ? editPage(c, found, { title: found.topic.title, body: found.post.body }) : web.notFound(c)
+    if (!found) return web.notFound(c)
+    const tags = (await tagsOf(sql, [found.topic.id])).get(found.topic.id) ?? []
+    return editPage(c, found, { title: found.topic.title, tags: tags.map((x) => x.name).join(', '), body: found.post.body })
   })
   app.post(`/posts/:id${ID}/edit`, async (c) => {
     const found = await findEditable(c)
@@ -220,14 +263,17 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, addImage, han
     const userId = c.var.who.user!.id
     const f = await web.form(c)
     const title = post.number === 1 ? f.get('title').replace(/\s+/g, ' ') : null
-    const text = { title: title ?? undefined, body: f.get('body') }
+    const text = { title: title ?? undefined, tags: f.get('tags'), body: f.get('body') }
     const other = await handle(c, f, text, null)
     if (other) return editPage(c, found, other)
+    const before = (await tagsOf(sql, [topic.id])).get(topic.id) ?? []
+    const tags = post.number === 1 && f.has('tags') ? await checkTags(c, section.id, text.tags, before.map((x) => x.name)) : undefined
+    if (tags?.problem) return editPage(c, found, { ...text, problem: tags.problem })
     const { problem, hold } = await check(c, { sectionId: section.id, title, body: text.body, postId: post.id })
     // Hiding the whole post until someone has looked would also hide the replies to a topic.
     const held = hold && topic.state === 'shown' && post.state === 'shown' ? t('A moderator has to look at a change like this. Write it as a new reply instead.') : undefined
     if (problem ?? held) return editPage(c, found, { ...text, problem: problem ?? held })
-    await forum.editPost(userId, post, { title, body: text.body })
+    await forum.editPost(userId, post, { title, body: text.body, tags: tags?.names })
     if (reader.moderator && post.authorId !== userId) {
       await log(sql, { actorId: userId, action: 'edit', subject: topic.title, sectionId: section.id, topicId: topic.id, postId: post.id, userId: post.authorId })
     }
@@ -277,11 +323,11 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, addImage, han
     return found ? c.json({ markdown: quoteOf(found.post) }) : c.json({ problem: t('Page not found') }, 404)
   })
 
-  // Images and drafts from public/write.js, which does the same as the buttons without leaving the page
+  // Files and drafts from public/write.js, which does the same as the buttons without leaving the page
 
   app.post('/uploads', async (c) => {
     try {
-      return c.json({ markdown: await addImage(c, (await web.form(c)).file('image')) })
+      return c.json({ markdown: await addFile(c, (await web.form(c)).file('file')) })
     } catch (err) {
       return c.json({ problem: (err as Error).message }, 400)
     }
@@ -294,8 +340,8 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, addImage, han
     const topic = topicId ? await visibleTopic(forum, c, topicId) : null
     const section = sectionId ? await visibleSection(forum, c, { id: sectionId }) : null
     const place = topic && can('reply.create', topic.section.id) ? { topicId: topic.topic.id } : section && can('topic.create', section.id) ? { sectionId: section.id } : null
-    if (!user || !place || f.get('body').length > MAX_BODY || f.get('title').length > MAX_TITLE) return c.json({ problem: t('That didn’t work. Try again.') }, 400)
-    await saveDraft(sql, user.id, place, f.values('title', 'body'))
+    if (!user || !place || f.get('body').length > MAX_BODY || f.get('title').length > MAX_TITLE || f.get('tags').length > MAX_TAG_TEXT) return c.json({ problem: t('That didn’t work. Try again.') }, 400)
+    await saveDraft(sql, user.id, place, f.values('title', 'tags', 'body'))
     return c.json({ saved: true })
   })
   app.get('/drafts', async (c) => {

@@ -79,12 +79,16 @@ Only the layout editor and the previews need JavaScript. Where it is on, it also
 
 ## Members
 
-- Write with Markdown, quotes, @mentions, images, a preview and drafts. Edit or delete your own posts.
+- Write with Markdown, quotes, @mentions, images, other files, hidden text, a preview and drafts. A link with a line to itself shows what is behind it, and videos from YouTube and Vimeo play in the topic. Edit or delete your own posts.
 - Follow topics and get notifications in the forum and, once email is set up, by email. Each message has a link that stops them.
+- Give a topic up to five tags, and find others by theirs under `/tags`. Save posts to find them again under **Saved posts**.
+- Ignore a member on their profile to see less of what they write. They aren't told.
 - **Unread** lists topics with something new. **Search** finds words, phrases and members.
 - Feeds are at `/feed.xml` and `/s/<section>/feed.xml`, with what visitors can see.
 
-Who may add images is set under **Admin → Groups**.
+Who may add images, files and new tags is set under **Admin → Groups**. Which files, how large, and whether links show a preview is under **Admin → Posts**. Rename, merge and remove tags under **Admin → Tags**.
+
+Search engines find a sitemap at `/sitemap.xml`, through `/robots.txt`. It holds only what visitors can see.
 
 Under **Account → Your data** members download everything the forum has about them, or delete their account. Their posts stay without a name unless they choose to delete those too. Admins can do the same for a member under **Admin → Members**. Backups keep deleted data until they are replaced or removed.
 

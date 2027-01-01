@@ -124,7 +124,7 @@ test('a broken extension is skipped and explained', async () => {
   }`, { version: '2.0.1' }))
   assert.match((await bo.get(topic)).text, /<p>Text<\/p>[\s\S]*fine/)
   assert.equal((await bo.post(`/t/${topic.split('/')[2]}/reply`, { body: 'x' })).status, 303)
-  assert.deepEqual([...new Set(f.errors.map((e) => e.split(': ')[1]))], ['bad start', 'bad html', 'bad slot', 'bad check'].filter((e) => f.errors.some((x) => x.endsWith(e))))
+  assert.deepEqual([...new Set(f.errors.map((e) => e.split(': ')[1]))].sort(), ['bad check', 'bad html', 'bad slot', 'bad start'])
   assert.equal(new Set(f.errors).size, 4)
 })
 

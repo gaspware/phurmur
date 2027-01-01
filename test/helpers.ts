@@ -44,8 +44,8 @@ export async function testForum({ setUp = true } = {}) {
     void forum.log(source, String(err))
   }
   // Most tests are about something else than waiting for a moderator.
-  // Nor do they ask the internet for new versions.
-  await forum.settings.save(forum.sql, { approveFirst: 0, newcomerPerHour: 1000, checkVersion: false })
+  // Nor do they ask the internet for new versions or what is behind a link.
+  await forum.settings.save(forum.sql, { approveFirst: 0, newcomerPerHour: 1000, checkVersion: false, linkPreviews: false })
   const http = serve({ fetch: createApp(forum, SETUP_CODE).fetch, port: 0 })
   await new Promise((resolve) => http.once('listening', resolve))
   const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`

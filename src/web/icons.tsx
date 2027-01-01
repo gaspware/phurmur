@@ -5,6 +5,7 @@ const shapes = {
   plus: <path d="M12 5v14M5 12h14" />,
   reply: <path d="m9 7-5 5 5 5M4 12h10a6 6 0 0 1 6 6v1" />,
   quote: <path d="M5 17c3-1 4-3 4-6H4V6h6v5M14 17c3-1 4-3 4-6h-5V6h6v5" />,
+  save: <path d="M7 4h10v16l-5-4-5 4V4Z" />,
   more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
   pin: <path d="M9 4h6l-1 6 3 3H7l3-3-1-6ZM12 13v7" />,
   lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,

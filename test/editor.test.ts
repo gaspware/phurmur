@@ -26,6 +26,11 @@ test('the visual editor keeps what a post says', () => {
     'snake_case, 2 \\* 3 \\* 4, \\# no heading, 1\\. no list, \\- neither, &lt;b&gt; <b>x</b> \\&amp; AT&T',
     '[reference][1]\n\n[1]: https://example.com',
     'hard  \nbreak\\\nhere',
+    'He ||dies **now**|| and a || b || c. ||@bo|| ||https://example.com/||',
+    ':::spoiler The end\nHe *dies*\n\n- one\n- two\n:::\nafter',
+    '> :::spoiler\n> Hidden\n> :::\n\n- item\n\n  :::spoiler x\n  more\n  :::',
+    '| a | b |\n| --- | --- |\n| \\|\\|secret\\|\\| | c |',
+    `[report.pdf (1 MB)](/uploads/${'b'.repeat(32)}.file)`,
   ]
   for (const post of posts) {
     const once = toMarkdown(toDoc(post))
@@ -38,7 +43,7 @@ test('text that looks like Markdown stays text', () => {
   const p = (text: string) => schema.node('paragraph', null, text ? [schema.text(text)] : [])
   for (const text of [
     '# no', '#', '- no', '+ no', '-', '1. no', '2) no', '> no', '* no', '**no**', '_no_', '`no`', '~~no~~', '[no](/x)', '![no](/x)', '---', '===', '```', '|a|b|', '&amp;', '&#35;', '<https://x.no>',
-    'a_b_c', '\\', 'C:\\new', '    spaces', 'x *', '@bo_ and _@bo_', 'a\\*b', '[x]: y', '[x]', ':--', '$5 < 6 > 4',
+    'a_b_c', '\\', 'C:\\new', '    spaces', 'x *', '@bo_ and _@bo_', 'a\\*b', '[x]: y', '[x]', ':--', '$5 < 6 > 4', '||no||', '|||no|||', 'a||no||b', ':::spoiler', ':::',
   ]) {
     const back = toDoc(toMarkdown(schema.node('doc', null, [p(text)])))
     assert.equal(back.childCount, 1, text)

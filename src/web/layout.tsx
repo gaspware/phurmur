@@ -8,6 +8,7 @@ import { Icon } from './icons.tsx'
 import { Avatar, Time } from './parts.tsx'
 import type { C, Web } from './context.tsx'
 import { version } from './version.ts'
+import { raw } from 'hono/html'
 
 /** The whole page: head, header, content between its blocks, and footer. */
 export async function pageParts(web: Web, c: C, title: string | null, content: Child, view: View) {
@@ -46,6 +47,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
         {forum.ext.styles.map((href) => <link rel="stylesheet" href={href} />)}
         {!admin && forum.themes.stylesheets.map((href) => <link rel="stylesheet" href={href} />)}
         {!admin && <link rel="stylesheet" href={draft ? '/admin/preview.css' : forum.themes.sheetUrl} data-theme />}
+        {view.meta && <Meta meta={view.meta} title={title ?? settings.name} site={settings.name} origin={forum.config.origin} />}
         {view.feed && <link rel="alternate" type="application/atom+xml" title={title ?? settings.name} href={view.feed} />}
         <script type="module" src={`/page.js?v=${version}`}></script>
         {forum.ext.scripts.map((src) => <script type="module" src={src}></script>)}
@@ -77,6 +79,7 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
                     <div>
                       <a href={`/u/${encodeURIComponent(user.username)}`}>{user.username}</a>
                       <a href="/unread">{t('Unread')}</a>
+                      <a href="/saved">{t('Saved posts')}</a>
                       <a href="/drafts">{t('Drafts')}</a>
                       <a href="/account">{t('Account')}</a>
                       {open && <a href="/moderation" class="apart">{waiting ? t('Moderation ({n})', { n: waiting }) : t('Moderation')}</a>}
@@ -119,5 +122,23 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
         {bottom!.length > 0 && <div class="site-bottom">{bottom}</div>}
       </body>
     </html>
+  )
+}
+
+function Meta({ meta: { path, description, image, article, data }, title, site, origin }: { meta: NonNullable<View['meta']>; title: string; site: string; origin: string }) {
+  const url = origin + path
+  return (
+    <>
+      <link rel="canonical" href={url} />
+      {description && <meta name="description" content={description} />}
+      {description && <meta property="og:description" content={description} />}
+      <meta property="og:title" content={title} />
+      <meta property="og:type" content={article ? 'article' : 'website'} />
+      <meta property="og:url" content={url} />
+      <meta property="og:site_name" content={site} />
+      {image && <meta property="og:image" content={origin + image} />}
+      <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
+      {data && <script type="application/ld+json">{raw(JSON.stringify(data).replaceAll('<', '\\u003c'))}</script>}
+    </>
   )
 }

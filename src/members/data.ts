@@ -5,7 +5,7 @@ import type { Member } from '../extensions/api.ts'
 import { topicPath } from '../forum/queries.ts'
 import { log, recount } from '../moderation/queries.ts'
 
-/** Everything the forum knows about a member, for that member. Other people's names stay out. */
+/** Everything the forum knows about a member, for that member. Other people's names stay out, except of those they chose to ignore. */
 async function collect(forum: Forum, member: Member) {
   const { sql, config } = forum
   const { id } = member
@@ -13,6 +13,7 @@ async function collect(forum: Forum, member: Member) {
     suspended_until, suspended_reason, avatar, password_hash IS NOT NULL AS has_password FROM users WHERE id = ${id}`
   const posts = await sql<{ topicId: string; title: string; number: number }[]>`
     SELECT t.id AS "topicId", t.title, s.name AS section, p.number, p.created_at, p.edited_at, p.body,
+      CASE WHEN p.number = 1 THEN ARRAY(SELECT g.name FROM topic_tags x JOIN tags g ON g.id = x.tag_id WHERE x.topic_id = t.id ORDER BY x.position) END AS tags,
       CASE WHEN p.number = 1 THEN t.state ELSE p.state END AS state,
       (SELECT coalesce(json_agg(json_build_object('at', e.at, 'title', e.title, 'body', e.body) ORDER BY e.id), '[]')
         FROM post_edits e WHERE e.post_id = p.id) AS earlier_versions
@@ -24,21 +25,24 @@ async function collect(forum: Forum, member: Member) {
     outside_accounts: await sql`SELECT issuer, subject, created_at FROM outside_accounts WHERE user_id = ${id}`,
     signed_in: await sql`SELECT created_at, expires_at FROM sessions WHERE user_id = ${id} ORDER BY created_at`,
     posts: posts.map(({ topicId, ...p }) => ({ address: `${config.origin}${topicPath({ id: topicId, title: p.title })}`, ...p })),
-    drafts: await sql`SELECT title, body, updated_at FROM drafts WHERE user_id = ${id} ORDER BY id`,
+    drafts: await sql`SELECT title, tags, body, updated_at FROM drafts WHERE user_id = ${id} ORDER BY id`,
     follows: await sql`SELECT t.id AS topic, t.title, f.created_at FROM follows f JOIN topics t ON t.id = f.topic_id WHERE f.user_id = ${id} AND t.state = 'shown' ORDER BY t.id`,
+    saved_posts: await sql`SELECT v.post_id AS post, v.created_at FROM saved_posts v JOIN posts p ON p.id = v.post_id JOIN topics t ON t.id = p.topic_id
+      WHERE v.user_id = ${id} AND p.state = 'shown' AND t.state = 'shown' ORDER BY v.created_at`,
+    ignored_members: await sql`SELECT u.username, i.created_at FROM ignores i JOIN users u ON u.id = i.ignored_id WHERE i.user_id = ${id} ORDER BY i.created_at`,
     read_topics: await sql`SELECT topic_id AS topic, read_at FROM topic_reads WHERE user_id = ${id} ORDER BY topic_id`,
     notifications: await sql`SELECT kind, topic_id AS topic, text, created_at, seen_at FROM notifications WHERE user_id = ${id} ORDER BY id`,
     warnings: await sql`SELECT reason, created_at, seen_at FROM warnings WHERE user_id = ${id} ORDER BY id`,
     reports: await sql`SELECT post_id AS post, reason, created_at, handled_at FROM reports WHERE reporter_id = ${id} ORDER BY id`,
-    images: await sql`SELECT file, size, created_at FROM uploads WHERE user_id = ${id} ORDER BY created_at`,
+    images: await sql`SELECT file, name, size, created_at FROM uploads WHERE user_id = ${id} ORDER BY created_at`,
     extensions: await forum.ext.exportMember(member),
   }
 }
 
-/** A zip with data.json and the member's images. One image at a time is in memory. */
+/** A zip with data.json and the member's images and files. One at a time is in memory. */
 export async function exportMember(forum: Forum, member: Member): Promise<ReadableStream<Uint8Array>> {
   const data = await collect(forum, member)
-  const images = data.images.map((x) => String(x.file))
+  const images = data.images.map((x) => ({ file: String(x.file), as: x.name ? `files/${String(x.file).slice(0, 8)}-${x.name}` : `images/${x.file}` }))
   const ready: Uint8Array[] = []
   let failed: Error | null = null
   const zip = new Zip((err, chunk) => (err ? (failed = err) : ready.push(chunk)))
@@ -55,11 +59,11 @@ export async function exportMember(forum: Forum, member: Member): Promise<Readab
           if (!images.length) zip.end()
           continue
         }
-        const name = images.shift()
-        if (name === undefined) return controller.close()
-        const bytes = await forum.uploads.read(name)
+        const next = images.shift()
+        if (!next) return controller.close()
+        const bytes = await forum.uploads.read(next.file)
         if (bytes) {
-          const file = new ZipPassThrough(`images/${name}`)
+          const file = new ZipPassThrough(next.as)
           zip.add(file)
           file.push(bytes, true)
         }

@@ -7,7 +7,8 @@ import { t, tn } from '../core/i18n.ts'
 import { renderMarkdown } from '../core/markdown.ts'
 import type { BlockContext } from '../extensions/api.ts'
 import * as q from '../forum/queries.ts'
-import { sectionList, topicList, type SectionStyle, type TopicStyle } from '../forum/parts.tsx'
+import { listTags } from '../forum/tags.ts'
+import { sectionList, Tags, topicList, type SectionStyle, type TopicStyle } from '../forum/parts.tsx'
 import { memberCounts, newMembers, onlineMembers } from '../members/queries.ts'
 import type { Env } from '../web/context.tsx'
 import { Author, Avatar, Time } from '../web/parts.tsx'
@@ -69,7 +70,7 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
       variants: [pick('list', t('Show as'), { lines: t('Short lines'), list: t('List'), cards: t('Cards'), compact: t('Compact') })],
     },
     render: async (data, { c, variants }) => {
-      const topics = await q.findTopics(sql, { sections: await within(c, data.section), limit: data.limit, ...find(data) })
+      const topics = await q.findTopics(sql, { sections: await within(c, data.section), readerId: c.var.who.user?.id, limit: data.limit, ...find(data) })
       if (!topics.length) return null
       if (!variants.list || variants.list === 'lines') return <Lines title={data.title} topics={topics} />
       return <section>{data.title && <h2>{data.title}</h2>}{await topicList(sql, c, { topics, sections: await visible(c), style: styleOf(c, 'topics', variants.list) as TopicStyle })}</section>
@@ -132,6 +133,14 @@ export function coreBlocks(forum: Forum): CoreBlock[] {
     topicBlock('popular-topics', t('Popular topics'), t('Topics with the most replies lately'), [
       text('days', t('From the last days'), { type: 'number', default: 30, min: 1, max: 3650 }),
     ], ({ days }) => ({ order: 'popular', days })),
+    {
+      slug: 'tags', name: t('Tags'), category: community, description: t('The tags used most'),
+      schema: { fields: [title(t('Tags')), limit(15)] },
+      render: async ({ title, limit }, { c }) => {
+        const tags = await listTags(sql, (await visible(c)).map((s) => s.id), { limit })
+        return tags.length ? <section class="panel">{title && <h2><a href="/tags">{title}</a></h2>}<Tags tags={tags} /></section> : null
+      },
+    },
     {
       slug: 'new-members', name: t('New members'), category: community, description: t('Who joined last'),
       schema: { fields: [title(t('New members')), limit(5)] },
