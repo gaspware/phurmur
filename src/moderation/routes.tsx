@@ -185,6 +185,7 @@ export function moderationRoutes(app: App, web: Web) {
     approve: t('approved a post in'), hide: t('hid a post in'), show: t('showed a post again in'), delete: t('deleted a post in'),
     pin: t('pinned'), unpin: t('unpinned'), lock: t('locked'), unlock: t('unlocked'), move: t('moved'), merge: t('merged another topic into'),
     edit: t('edited a post in'), withdraw: t('deleted their own post in'), dismiss: t('closed a report in'), warn: t('warned'), suspend: t('suspended'), unsuspend: t('ended the suspension of'),
+    extension: t('changed something in'),
   })[a]
   app.get('/moderation/log', async (c) => {
     const sections = web.moderated(c)

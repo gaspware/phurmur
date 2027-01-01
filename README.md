@@ -27,7 +27,15 @@ Run one copy at a time. Some limits and settings are kept in memory.
 
 ## Extensions
 
-Install them as zip files under Admin → Extensions. To write one, read [docs/EXTENSIONS.md](docs/EXTENSIONS.md). **Marked answers** comes with Phurmur and is also the example.
+Three come with Phurmur. Turn them on under **Admin → Extensions**:
+
+- **Marked answers**: the person who asked, or a moderator, marks one reply as the answer.
+- **Reactions**: members answer a post with an emoji. You choose which ones.
+- **Polls**: the person who starts a topic adds a question to vote on.
+
+Find more, and themes, under **Admin → Marketplace**, or install a zip file. An extension from the marketplace is only installed when its checksum is the one the marketplace approved. Once a day Phurmur looks for new and withdrawn versions of what came from there and tells the admins. It never updates by itself. Change the address, or leave it empty to turn this off, at the bottom of that page.
+
+To write one, read [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
 
 ## Design
 

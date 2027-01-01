@@ -9,6 +9,8 @@ import type { Forum } from '../core/forum.ts'
 import { t } from '../core/i18n.ts'
 import { imageFile } from '../core/images.ts'
 import { readZip, writeFiles } from '../core/zip.ts'
+import type { FromMarketplace, Origin } from '../marketplace/marketplace.ts'
+import { mustBe } from '../marketplace/listing.ts'
 import { joinLooks, lookCss, type Look } from './look.ts'
 import { parseTheme, THEME_FORMAT, type Theme } from './manifest.ts'
 
@@ -107,13 +109,14 @@ export class Themes {
 
   // Installing
 
-  async list(): Promise<{ theme: Theme; bundled: boolean; active: boolean }[]> {
-    const rows = new Map((await this.#rows()).map((r) => [r.id, r]))
+  async list(): Promise<({ theme: Theme; bundled: boolean; active: boolean } & FromMarketplace)[]> {
+    const rows = new Map((await this.forum.sql<(Row & FromMarketplace)[]>`SELECT id, folder, source, latest, withdrawn FROM themes`).map((r) => [r.id, r]))
     const found = []
     for (const id of [...new Set([...(await this.#bundled()), ...rows.keys()])].sort()) {
       try {
         const theme = await this.#read(this.#dir(rows.get(id) ?? { id, folder: null }))
-        found.push({ theme, bundled: !rows.get(id)?.folder, active: id === this.id })
+        found.push({ theme, bundled: !rows.get(id)?.folder, active: id === this.id,
+          source: rows.get(id)?.source ?? null, latest: rows.get(id)?.latest ?? null, withdrawn: rows.get(id)?.withdrawn ?? null })
       } catch (err) {
         this.forum.report(`theme ${id}`, err)
       }
@@ -122,10 +125,11 @@ export class Themes {
   }
 
   /** Installs or updates a theme. What the admin changed in it stays. */
-  async install(zip: Uint8Array): Promise<Theme> {
+  async install(zip: Uint8Array, from?: Origin): Promise<Theme> {
     const files = readZip(zip, 'theme.json')
     for (const name of Object.keys(files)) if (!allowed.test(name)) throw new Error(t('A theme can’t hold this file: {name}', { name }))
     const theme = parseTheme(new TextDecoder().decode(files['theme.json']))
+    mustBe(theme, from)
     for (const name of [...theme.stylesheets, ...theme.fonts.flatMap((f) => f.files.map((x) => x.file))]) {
       if (!files[name]) throw new Error(`The zip has no ${name}`)
     }
@@ -139,7 +143,8 @@ export class Themes {
     const [old] = await sql<Row[]>`SELECT folder FROM themes WHERE id = ${theme.id}`
     const folder = `${theme.id}/${theme.version}-${randomBytes(4).toString('hex')}`
     await writeFiles(join(this.#root, folder), files)
-    await sql`INSERT INTO themes (id, folder) VALUES (${theme.id}, ${folder}) ON CONFLICT (id) DO UPDATE SET folder = excluded.folder`
+    await sql`INSERT INTO themes (id, folder, source) VALUES (${theme.id}, ${folder}, ${from?.source ?? null})
+      ON CONFLICT (id) DO UPDATE SET folder = excluded.folder, source = excluded.source, latest = NULL, withdrawn = NULL`
     if (theme.id === this.forum.settings.all.theme) await this.load()
     if (old?.folder) await rm(join(this.#root, old.folder), { recursive: true, force: true })
     return theme

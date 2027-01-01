@@ -120,6 +120,10 @@ export type ExtensionApi = {
     get: (id: string) => Promise<Post | null>
     /** Needs "content.write". Null when the topic is gone. */
     reply: (input: { topicId: string; memberId: string | null; body: string }) => Promise<Post | null>
+    /** The spam limits, for text a member writes in your own form. A problem is a message for the member, and hold a reason why a post like it would wait for a moderator. */
+    check: (input: { sectionId: string; memberId: string; text: string }) => Promise<{ problem?: string; hold?: string }>
+    /** Writes what a moderator did to a post into the moderators' log. */
+    moderated: (input: { post: Post; memberId: string; what: string }) => Promise<void>
   }
   sections: { list: () => Promise<Section[]> }
   members: {

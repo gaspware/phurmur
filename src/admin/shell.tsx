@@ -10,6 +10,7 @@ export function createShell(web: Web) {
     ['/admin/images', t('Images')], ['/admin/themes', t('Themes')],
     ['/admin/sections', t('Sections')], ['/admin/groups', t('Groups')], ['/admin/members', t('Members')],
     ['/admin/moderation', t('Moderation')], ['/admin/sign-in', t('Signing in')], ['/admin/mail', t('Email')], ['/admin/extensions', t('Extensions')],
+    ['/admin/marketplace', t('Marketplace')],
   ] as const
   return {
     show: (c: C, title: string, content: Child, problem?: string) => web.page(c, `${title} · ${t('Admin')}`, (
@@ -23,6 +24,7 @@ export function createShell(web: Web) {
           <h1>{title}</h1>
           <Problem text={problem} />
           {!problem && c.req.query('saved') !== undefined && <Notice text={t('Saved.')} />}
+          {!problem && c.req.query('checked') !== undefined && <Notice text={t('Checked. What is new shows here.')} />}
           {content}
         </div>
       </div>

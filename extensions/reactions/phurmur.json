@@ -1,0 +1,24 @@
+{
+  "id": "reactions",
+  "name": "Reactions",
+  "version": "1.0.0",
+  "description": "Members answer a post with an emoji instead of a whole reply.",
+  "api": 1,
+  "capabilities": ["pages", "database", "notifications"],
+  "settings": [
+    {
+      "key": "choices",
+      "label": "Reactions, one per line: an emoji and its name",
+      "type": "textarea",
+      "default": "👍 Like\n❤️ Love\n😄 Funny\n🎉 Celebrate\n🤔 Thinking\n🙏 Thanks",
+      "help": "Only these are shown. One you remove comes back with its numbers if you add it again."
+    },
+    {
+      "key": "notify",
+      "label": "Tell members about the first reaction to each of their posts",
+      "type": "checkbox",
+      "default": true
+    }
+  ],
+  "styles": ["reactions.css"]
+}

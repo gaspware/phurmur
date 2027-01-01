@@ -8,6 +8,7 @@ import { callbackUrl, outsideReady } from '../members/outside.ts'
 import { validEmail } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Check, Field, Notice, Problem, Time } from '../web/parts.tsx'
+import { FromMarket, MarketLink } from './marketplace.tsx'
 import { createShell, errorText } from './shell.tsx'
 
 // PostgreSQL 18 answers 23001 where older versions answer 23503.
@@ -429,11 +430,13 @@ export function adminRoutes(app: App, web: Web) {
                 <h2><a href={`/admin/extensions/${x.manifest.id}`}>{x.manifest.name}</a> <State x={x} /></h2>
                 <p>{x.manifest.description}</p>
                 {x.error && <Problem text={x.error} />}
+                <FromMarket kind="extension" id={x.manifest.id} x={x} />
               </div>
               <p class="meta">{x.manifest.version}{x.bundled && <><br />{t('Comes with Phurmur')}</>}</p>
             </li>
           ))}
         </ul>
+        <MarketLink kind="extension" forum={forum} />
         <h2>{t('Install or update from a file')}</h2>
         <p>{t('An extension runs with full access to the forum. Only install ones from people you trust.')}</p>
         <form method="post" action="/admin/extensions/install" enctype="multipart/form-data" class="stack">
@@ -467,6 +470,7 @@ export function adminRoutes(app: App, web: Web) {
         <p>{m.description}</p>
         <p class="meta">{m.version} <State x={x} /></p>
         <Problem text={x.error} />
+        <FromMarket kind="extension" id={id} x={x} />
         <h2>{t('What it may do')}</h2>
         <ul>
           <li>{t('Read the forum and change how pages look')}</li>
