@@ -43,7 +43,10 @@ function fit() {
 }
 
 let onPage = ''
-const address = () => `${onPage || data.url}?preview=${guest ? 'guest' : 'me'}`
+const address = () => {
+  const page = onPage || data.url
+  return `${page}${page.includes('?') ? '&' : '?'}preview=${guest ? 'guest' : 'me'}`
+}
 
 /** Shows the page again. Replaces the contents instead of reloading, so it doesn't flicker or jump. */
 export async function refresh() {

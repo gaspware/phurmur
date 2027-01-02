@@ -62,9 +62,13 @@ export type SlotContext = Viewer & { topic: Topic | null }
 
 /** What a block knows about the page it is on. */
 export type BlockContext = SlotContext & {
-  /** home, section, topic, profile, own (the admin's own pages) or other. */
+  /** home, section, topic, profile, own (the admin's own pages), <extension>:<id> for the layout of an extension, or other. */
   page: string
   section: Section | null
+  /** The query of the address, such as page. */
+  query: Record<string, string>
+  /** The blocks of this extension on the page, by the slug of each, so one can leave out what another shows. */
+  blocks: { slug: string; data: Record<string, any> }[]
   /** The finished blocks inside this one, by slot. Put them into html`...` as they are. */
   slots: Record<string, unknown[]>
 }
@@ -78,11 +82,24 @@ export type RouteRequest = Viewer & {
 
 export type RouteResult =
   /** With menu, the page belongs to the admin pages (only admins get it) or to those for moderators (check the permission yourself). */
-  | { title: string; body: Html; status?: number; menu?: 'admin' | 'moderation' }
+  | { title: string; body: Html; status?: number; menu?: 'admin' | 'moderation'; /** The id of a layout of this extension, whose blocks go around the body. */ layout?: string }
   | { redirect: string }
   | { json: unknown; status?: number }
   /** Shows the ordinary "page not found". */
   | null
+
+/** A block as in a theme. type is the slug of one of the extension's own blocks, or the name of any other. What is left out gets its default. */
+export type StartBlock = { type: string; data?: Record<string, string | number | boolean>; variants?: Record<string, string>; show?: 'all' | 'guests' | 'members'; slots?: Record<string, StartBlock[]> }
+
+/** A topic that an extension shows in its own way. The pieces are finished HTML, for html`...`. */
+export type TopicPage = SlotContext & {
+  topic: Topic; post: Post; section: Section
+  /** The text of the post, changed by postHtml. */
+  body: Html
+  tags: Html
+  /** What extensions show below the post, and the buttons to edit, quote, save and so on. */
+  tools: Html
+}
 
 /** With a title, it is shown above the body. Null shows the forum's own front page instead. */
 export type FrontPageResult = { title?: string; body: Html } | { redirect: string } | null
@@ -92,6 +109,8 @@ export type ExtensionApi = {
   readonly version: string
   /** Builds HTML and escapes every value put into it. */
   html: typeof html
+  /** HTML that is finished, such as the body in topicPage after you changed it. It is not escaped or cleaned. */
+  raw: (finished: string) => Html
   /**
    * A text in the language of whoever it is for, from languages/<code>.json in the extension. {name} is filled in from the values.
    * Names, labels and descriptions in phurmur.json, permissions and blocks are translated by themselves.
@@ -144,7 +163,23 @@ export type ExtensionApi = {
    * Needs "pages". Something the admin can choose as the front page of the forum. An extension can offer several, such as a magazine
    * and a blog. It is at /, with the query of the address, and gets the whole width between the header and the footer.
    */
-  frontPage: (def: { id: string; name: string; description?: string; render: (request: Viewer & { query: Record<string, string> }) => Awaitable<FrontPageResult> }) => void
+  frontPage: (def: { id: string; name: string; description?: string; /** The id of a layout of this extension, whose blocks go around what render gives. */ layout?: string; render: (request: Viewer & { query: Record<string, string> }) => Awaitable<FrontPageResult> }) => void
+  /**
+   * Needs "pages". A page of this extension that the admin can arrange under Layout, with blocks beside, above and below it.
+   * blocks is how it starts. example gives an address to show it at, and a front page has one already.
+   */
+  layout: (def: { id: string; name: string; blocks: { [area in 'above' | 'left' | 'main' | 'side' | 'below']?: StartBlock[] }; example?: () => Awaitable<string | null> }) => void
+  /**
+   * Needs "pages". Shows the topics in some sections in another way: the first post as you design it, and the replies as comments below.
+   * What moderators need stays. Return nothing from render to show the topic as usual.
+   */
+  topicPage: (def: {
+    section: (id: string) => boolean
+    render: (page: TopicPage) => Awaitable<Html>
+    layout?: string
+    /** What the buttons say instead of New topic and Post topic. */
+    words?: { write?: string; publish?: string }
+  }) => void
   /** Adds one of its pages to the menu for admins, for moderators, or for every member under their picture. With a permission, only those who have it, in any section, see the link. */
   link: (def: { place: 'admin' | 'moderation' | 'menu'; label: string; path: string; permission?: string }) => void
   /** The picture and name of a member, as everywhere on the forum. Takes a post too. */

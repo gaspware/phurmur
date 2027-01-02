@@ -53,8 +53,8 @@ Allowed in `files/`: `.css`, `.woff2`, `.png`, `.jpg`, `.gif`, `.webp`, `.svg`, 
 | Page in `layouts` | Areas |
 | --- | --- |
 | `site`, which is on all pages | `top`, `header`, `announcement`, `footer`, `bottom` |
-| `home` | `above`, `main`, `side`, `below` |
-| `section`, `topic` | `above`, `side`, `below` |
+| `home` | `above`, `left`, `main`, `side`, `below` |
+| `section`, `topic` | `above`, `left`, `side`, `below` |
 | `profile` | `side` |
 
 ## Blocks

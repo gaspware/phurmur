@@ -14,7 +14,7 @@ import { mustBe } from '../marketplace/listing.ts'
 import { joinLooks, lookCss, type Look } from './look.ts'
 import { parseTheme, THEME_FORMAT, type Theme } from './manifest.ts'
 
-type Row = { id: string; folder: string | null; look: Partial<Look>; css: string; layouts: Partial<Record<PageKind, Layout>> }
+type Row = { id: string; folder: string | null; look: Partial<Look>; css: string; layouts: Partial<Record<string, Layout>> }
 type Active = { theme: Theme; dir: string; base: string; row: Row }
 /** Unsaved changes, shown only in the preview of the admin who is making them. */
 export type Draft = { look?: Look; css?: string; layouts: Record<string, Layout> }
@@ -80,8 +80,9 @@ export class Themes {
   get sheetUrl() {
     return `/theme.css?v=${stamp(this.sheet())}`
   }
-  layout = (page: PageKind): Layout => this.#active.row.layouts[page] ?? this.#active.theme.layouts[page] ?? {}
-  isChanged = (page: PageKind) => page in this.#active.row.layouts
+  /** Of a kind of page, or of a page an extension makes: <extension>:<id>. */
+  layout = (page: string): Layout => this.#active.row.layouts[page] ?? this.#active.theme.layouts[page as PageKind] ?? this.forum.ext.layouts.get(page)?.layout ?? {}
+  isChanged = (page: string) => page in this.#active.row.layouts
 
   file(path: string): string | null {
     const { base, dir } = this.#active
@@ -101,8 +102,8 @@ export class Themes {
   }
   saveLook = (look: Partial<Look>, css: string) => this.#change({ look, css })
   resetLook = () => this.#change({ look: {} })
-  saveLayout = (page: PageKind, layout: Layout) => this.#change({ layouts: { ...this.#active.row.layouts, [page]: layout } })
-  resetLayout = (page: PageKind) => {
+  saveLayout = (page: string, layout: Layout) => this.#change({ layouts: { ...this.#active.row.layouts, [page]: layout } })
+  resetLayout = (page: string) => {
     const { [page]: _, ...layouts } = this.#active.row.layouts
     return this.#change({ layouts })
   }

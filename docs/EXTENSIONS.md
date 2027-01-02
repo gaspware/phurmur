@@ -51,7 +51,7 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 | Capability | Allows |
 | --- | --- |
 | `content.write` | `phurmur.topics.create`, `phurmur.posts.reply` |
-| `pages` | `phurmur.route`, `phurmur.link`, `phurmur.frontPage` |
+| `pages` | `phurmur.route`, `phurmur.link`, `phurmur.frontPage`, `phurmur.layout`, `phurmur.topicPage` |
 | `spaces` | `phurmur.spaces` |
 | `database` | `phurmur.sql`, and `.sql` files in the `migrations` folder |
 | `jobs` | `phurmur.jobs` |
@@ -61,7 +61,7 @@ Put packages you use into your own files with a bundler. Nothing is installed on
 
 ## Adding to pages
 
-- `phurmur.html` builds HTML and escapes every value in it. Plain text is escaped as well.
+- `phurmur.html` builds HTML and escapes every value in it. Plain text is escaped as well. `phurmur.raw(html)` puts in HTML that is finished already, such as a post's text that you changed. Never give it something a member wrote.
 - `phurmur.slot(place, { prepare, render })` adds something to a page. `render(item, context, prepared)` runs for each item. `prepare(items, context)` is optional and runs once, so a page with 20 posts needs one query. The context has `member`, `admin` (whether it is an admin), `can` and `topic`.
 - `phurmur.postHtml((html, post) => html)` changes a post's finished HTML. The result is not cleaned, so escape what you add.
 
@@ -142,7 +142,18 @@ Forms sent from other sites are refused for you. **Check permissions in the hand
 - `{ redirect }`, such as to `/` when `query.page` is past the last page
 - `null` when there is nothing to show. People then see the forum's own front page, as they do when yours fails or the extension is off.
 
-It is at `/`, and `/?page=2` and the like reach it as `query`. Visitors see it too, so check `can('section.view', id)`. The forum itself is at `/forum` then. Never change the `id`.
+It is at `/`, and `/?page=2` and the like reach it as `query`. Visitors see it too, so check `can('section.view', id)`. The forum itself is at `/forum` then. Never change the `id`. With `layout`, the blocks of one of your layouts go around the body, and the body can be empty.
+
+`phurmur.layout({ id, name, blocks, example })` adds a page to **Admin → Layout**, where the admin can move, change, add and remove its blocks and put some beside it. Build a page this way rather than as one piece when people may want to change it.
+
+- `blocks` is how the page starts, and what **Go back to the default** brings back: lists of blocks for `above`, `left`, `main`, `side` and `below`, each `{ type, data, variants, show, slots }`. `type` is the slug of one of your own blocks, or the name of any other, such as `text`. What you leave out gets its default.
+- `example` gives an address where the page can be seen, for the preview. A front page needs none.
+- Use it by its id, as `layout` in `phurmur.frontPage`, in `phurmur.topicPage`, or in what a route returns (`{ title, body, layout }`). The body comes above the blocks in `main`.
+- Your blocks get `query` for pages (`?page=2`), and `blocks`, which has your own blocks on the same page with their data, so that one can leave out what another shows.
+
+Never change the `id`, because what the admin made is kept under it.
+
+`phurmur.topicPage({ section, render, layout, words })` shows topics in your own way: the first post as you design it, and the replies as comments below. `section(id)` says for which sections. `render({ topic, section, post, body, tags, tools, member, admin, can })` returns the whole first post with its title in an `<h1>`. `body` is the finished text, `tags` the tags of the topic, and `tools` what other extensions show below a post and the buttons to edit, save and so on, so always include it. Return nothing, or fail, and the topic looks as usual. `words: { write, publish }` is what the buttons say instead of *New topic* and *Post topic*. Phurmur adds the way back to the section, the tools for moderators and the comments itself.
 
 `phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `image.upload`, `file.upload`, `tag.create`, `message.send` and `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
 

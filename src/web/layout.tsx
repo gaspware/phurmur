@@ -1,5 +1,4 @@
 import type { Child } from 'hono/jsx'
-import type { PageKind } from '../blocks/layout.ts'
 import { renderArea, type View } from '../blocks/render.tsx'
 import { language, t } from '../core/i18n.ts'
 import { countNotices } from '../members/notices.ts'
@@ -19,13 +18,13 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
   const settings = forum.settings.all
   // The admin pages leave the theme out, so a mistake in it can always be undone.
   const admin = isAdmin && (c.req.path.startsWith('/admin') || view.admin)
-  const layoutOf = (page: PageKind) => draft?.layouts[page] ?? forum.themes.layout(page)
-  const own = view.layout ?? (view.page && view.page !== 'own' ? layoutOf(view.page) : {})
+  const layoutOf = (page: string) => draft?.layouts[page] ?? forum.themes.layout(page)
+  const own = view.layout ?? (view.of ? layoutOf(view.of) : view.page && view.page !== 'own' ? layoutOf(view.page) : {})
   const site = layoutOf('site')
   const show = (layout: typeof site, area: string) => renderArea(web, c, view, layout, area)
-  const [top, header, announcement, footer, bottom, above, main, side, below] = await Promise.all([
+  const [top, header, announcement, footer, bottom, above, left, main, side, below] = await Promise.all([
     ...['top', 'header', 'announcement', 'footer', 'bottom'].map((area) => (admin ? [] : show(site, area))),
-    ...['above', 'main', 'side', 'below'].map((area) => show(own, area)),
+    ...['above', 'left', 'main', 'side', 'below'].map((area) => show(own, area)),
   ])
   const moderated = web.moderated(c)
   const warns = !!user && c.var.who.can('members.warn')
@@ -123,10 +122,11 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
           {user && !user.suspended && user.warnings > 0 && path !== '/account' && <p class="problem"><a href="/account">{t('You have a warning from the moderators.')}</a></p>}
           {view.page === 'home' && <h1 class="unseen">{settings.name}</h1>}
           {above!.length > 0 && <div class="area">{above}</div>}
-          {side!.length > 0 ? (
-            <div class="with-side">
+          {side!.length > 0 || left!.length > 0 ? (
+            <div class={`with-side${left!.length ? ' with-left' : ''}${side!.length ? '' : ' only-left'}`}>
               <div>{content}{main!.length > 0 && <div class="area">{main}</div>}</div>
-              <aside class="area">{side}</aside>
+              {left!.length > 0 && <aside class="area at-left">{left}</aside>}
+              {side!.length > 0 && <aside class="area">{side}</aside>}
             </div>
           ) : <>{content}{main!.length > 0 && <div class="area">{main}</div>}</>}
           {below!.length > 0 && <div class="area">{below}</div>}

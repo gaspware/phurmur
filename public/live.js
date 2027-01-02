@@ -50,7 +50,7 @@ async function fetchNew() {
   if (busy) return
   busy = true
   try {
-    while (wanted > Math.max(0, ...posts().map(numberOf))) {
+    while (wanted > Math.max(Number(list.dataset.first ?? 0), ...posts().map(numberOf))) {
       const asked = wanted
       const page = new URLSearchParams(location.search).get('page')
       const res = await fetch(location.pathname + (page ? `?page=${page}` : ''))

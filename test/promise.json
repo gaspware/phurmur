@@ -101,7 +101,10 @@
     "spaces.rolesOf": 1,
     "spaces.setRole": 1,
     "capability spaces": 1,
-    "frontPage": 1
+    "frontPage": 1,
+    "layout": 1,
+    "topicPage": 1,
+    "raw": 1
   },
   "themes": {
     "area site.top": 1,
@@ -297,6 +300,9 @@
     "block site-footer slot lists": 1,
     "block link-list": 1,
     "block link-list field title": 1,
-    "block link-list field links": 1
+    "block link-list field links": 1,
+    "area home.left": 1,
+    "area section.left": 1,
+    "area topic.left": 1
   }
 }

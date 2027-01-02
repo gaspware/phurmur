@@ -13,13 +13,13 @@ export type Layout = Record<string, Block[]>
 /** The areas each page has for blocks. What the forum shows itself has a fixed place between them. */
 export const areas = {
   site: ['top', 'header', 'announcement', 'footer', 'bottom'],
-  home: ['above', 'main', 'side', 'below'],
-  section: ['above', 'side', 'below'],
-  topic: ['above', 'side', 'below'],
+  home: ['above', 'left', 'main', 'side', 'below'],
+  section: ['above', 'left', 'side', 'below'],
+  topic: ['above', 'left', 'side', 'below'],
   profile: ['side'],
 } as const satisfies Record<string, readonly string[]>
 export type PageKind = keyof typeof areas
-export const ownAreas = ['above', 'main', 'side', 'below'] as const
+export const ownAreas = ['above', 'left', 'main', 'side', 'below'] as const
 
 export const pageNames = (): Record<PageKind, string> => ({
   site: t('All pages'), home: t('Front page'), section: t('Section'), topic: t('Topic'), profile: t('Profile'),
@@ -27,7 +27,7 @@ export const pageNames = (): Record<PageKind, string> => ({
 export const areaNames = (): Record<string, string> => ({
   top: t('Above the header'), bottom: t('Below the footer'),
   header: t('Header'), announcement: t('Announcement bar'), footer: t('Footer'),
-  above: t('Above'), main: t('Main'), side: t('Beside'), below: t('Below'),
+  above: t('Above'), main: t('Main'), left: t('Beside, on the left'), side: t('Beside'), below: t('Below'),
 })
 
 const MAX_BLOCKS = 300
