@@ -39,7 +39,7 @@ export class Marketplace {
     let res: Response
     try {
       // A redirect could lead to another host than the one the admin chose.
-      res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) })
+      res = await fetch(url, { redirect: 'error', headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(30_000) })
     } catch {
       throw new Error(t('The marketplace doesn’t answer. Try again later.'))
     }
@@ -140,5 +140,6 @@ export class Marketplace {
       else if (latest && latest !== x.latest) await forum.tellAdmins(t('{name} {version} is ready to install', { name: x.name, version: latest }), path)
     }
     if (failed) throw failed
+    await forum.settings.save(sql, { lastLooked: new Date().toISOString() })
   }
 }

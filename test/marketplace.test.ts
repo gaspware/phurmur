@@ -107,7 +107,11 @@ test('find, install, approve and update an extension', async () => {
 
   // A newer version, one that needs a newer Phurmur, and one that isn't finished.
   shelf.hello!.releases.push({ version: '1.1.0', zip: extension('1.1.0') }, { version: '3.0.0', zip: extension('3.0.0'), more: { min_api: 99 } }, { version: '2.0.0-beta.1', zip: extension('2.0.0-beta.1') })
-  assert.equal((await f.admin.post('/admin/marketplace/check', { kind: 'extension' })).location, '/admin/extensions?checked')
+  assert.equal((await f.admin.post('/admin/marketplace/check', { kind: 'extension' })).location, '/admin/extensions?looked')
+  assert.match((await f.admin.get('/admin/extensions?looked')).text, /1 update is ready to install[\s\S]*Last checked/)
+  assert.equal((await f.admin.post('/admin/marketplace/check', { kind: 'extension', back: 'marketplace' })).location, '/admin/marketplace?kind=extension&looked')
+  assert.match((await f.admin.get('/admin/marketplace?looked')).text, /1 update is ready[\s\S]*Check for updates/)
+  assert.match((await f.admin.get('/admin/themes?looked')).text, /Nothing here came from the marketplace/)
   await f.forum.marketplace.check()
   const notices = (await f.admin.get('/notifications')).text
   assert.equal(notices.match(/Hello 1\.1\.0 is ready to install/g)?.length, 1)

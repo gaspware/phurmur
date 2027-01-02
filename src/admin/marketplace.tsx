@@ -1,9 +1,9 @@
 import type { Forum } from '../core/forum.ts'
-import { t } from '../core/i18n.ts'
+import { t, tn } from '../core/i18n.ts'
 import { isId } from '../marketplace/listing.ts'
 import { readAddress, type FromMarketplace, type Kind } from '../marketplace/marketplace.ts'
 import type { App, C, Web } from '../web/context.tsx'
-import { Field, Problem } from '../web/parts.tsx'
+import { Field, Notice, Problem, Time } from '../web/parts.tsx'
 import { createShell, errorText } from './shell.tsx'
 
 const Install = ({ kind, id, label, quiet }: { kind: Kind; id: string; label: string; quiet?: boolean }) => (
@@ -18,12 +18,37 @@ export const FromMarket = ({ kind, id, x }: { kind: Kind; id: string; x: FromMar
   </>
 )
 
-export const MarketLink = ({ kind, forum }: { kind: Kind; forum: Forum }) => (forum.marketplace.address ? (
-  <div class="row">
-    <a class="button" href={`/admin/marketplace?kind=${kind}`}>{kind === 'theme' ? t('Find themes') : t('Find extensions')}</a>
-    <form method="post" action="/admin/marketplace/check"><button class="button quiet" name="kind" value={kind}>{t('Check for updates')}</button></form>
-  </div>
-) : null)
+type Installed = { name: string; bundled: boolean } & FromMarketplace
+/** What a check just found. Updates are shown with what they are for, so this only counts them. */
+const Found = ({ list, address }: { list: Installed[]; address: string }) => {
+  const asked = list.filter((x) => x.source === address)
+  const news = asked.filter((x) => x.latest).length
+  const others = list.filter((x) => !x.bundled && x.source !== address).map((x) => x.name)
+  return (
+    <Notice text={[
+      asked.length === 0 ? t('Nothing here came from the marketplace, so there was nothing to look for.')
+        : news ? tn('{n} update is ready to install.', '{n} updates are ready to install.', news) : t('You have the newest version of everything that came from the marketplace.'),
+      others.length > 0 && t('Not looked for, because they came from somewhere else: {names}. Find them in the marketplace to get updates.', { names: others.join(', ') }),
+    ].filter(Boolean).join(' ')} />
+  )
+}
+/** Looks for updates now, without waiting for the daily look. link leads to the marketplace, for the pages that aren't it. */
+export const MarketLink = ({ c, kind, forum, list, link = true }: { c: C; kind: Kind; forum: Forum; list: Installed[]; link?: boolean }) => {
+  const { address, settings } = { address: forum.marketplace.address, settings: forum.settings.all }
+  return address ? (
+    <>
+      {c.req.query('looked') !== undefined && <Found list={list} address={address} />}
+      <div class="row">
+        {link && <a class="button" href={`/admin/marketplace?kind=${kind}`}>{kind === 'theme' ? t('Find themes') : t('Find extensions')}</a>}
+        <form method="post" action="/admin/marketplace/check">
+          {!link && <input type="hidden" name="back" value="marketplace" />}
+          <button class="button quiet" name="kind" value={kind}>{t('Check for updates')}</button>
+        </form>
+        {settings.lastLooked && <span class="meta">{t('Last checked')} <Time at={new Date(settings.lastLooked)} /></span>}
+      </div>
+    </>
+  ) : null
+}
 
 /** Finding, installing and updating extensions and themes. */
 export function marketplaceRoutes(app: App, web: Web) {
@@ -36,8 +61,8 @@ export function marketplaceRoutes(app: App, web: Web) {
     const words = (c.req.query('q') ?? '').trim().slice(0, 80)
     const { address } = marketplace
     const installed = new Map((kind === 'theme'
-      ? (await forum.themes.list()).map((x) => ({ ...x, id: x.theme.id, version: x.theme.version }))
-      : (await forum.ext.list()).map((x) => ({ ...x, id: x.manifest.id, version: x.manifest.version }))).map((x) => [x.id, x]))
+      ? (await forum.themes.list()).map((x) => ({ ...x, id: x.theme.id, name: x.theme.name, version: x.theme.version }))
+      : (await forum.ext.list()).map((x) => ({ ...x, id: x.manifest.id, name: x.manifest.name, version: x.manifest.version }))).map((x) => [x.id, x]))
     let found: Awaited<ReturnType<typeof marketplace.browse>> = { items: [], total: 0 }
     let failed: string | undefined
     if (address) {
@@ -62,6 +87,7 @@ export function marketplaceRoutes(app: App, web: Web) {
               <a href="/admin/marketplace" aria-current={kind === 'extension' ? 'page' : undefined}>{t('Extensions')}</a>
               <a href="/admin/marketplace?kind=theme" aria-current={kind === 'theme' ? 'page' : undefined}>{t('Themes')}</a>
             </nav>
+            <MarketLink c={c} kind={kind} forum={forum} list={[...installed.values()]} link={false} />
             <p>{kind === 'theme'
               ? t('A theme holds no program code, and the admin pages never use it, so you can always change back.')
               : t('An extension runs with full access to the forum. Only install ones from people you trust.')}</p>
@@ -115,13 +141,14 @@ export function marketplaceRoutes(app: App, web: Web) {
   })
 
   app.post('/admin/marketplace/check', async (c) => {
-    const kind: Kind = (await web.form(c)).get('kind') === 'theme' ? 'theme' : 'extension'
+    const f = await web.form(c)
+    const kind: Kind = f.get('kind') === 'theme' ? 'theme' : 'extension'
     try {
       await marketplace.check()
     } catch (err) {
       return page(c, errorText(err), undefined, kind)
     }
-    return c.redirect(`${home(kind)}?checked`, 303)
+    return c.redirect(f.get('back') === 'marketplace' ? `/admin/marketplace?kind=${kind}&looked` : `${home(kind)}?looked`, 303)
   })
 
   app.post('/admin/marketplace/:kind/:id', async (c) => {
