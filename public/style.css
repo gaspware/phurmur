@@ -446,6 +446,18 @@ mark { background: light-dark(#ffe9a8, #6a5512); color: inherit; }
 main > .area:last-child:not(:first-child) { margin-top: 1.5rem; }
 @media (min-width: 60rem) {
   .with-side { grid-template-columns: minmax(0, 1fr) 18rem; }
+  .with-side.only-left { grid-template-columns: 18rem minmax(0, 1fr); }
+  .with-side > .at-left { grid-area: 1 / 1; }
+  .with-left > :first-child { grid-area: 1 / 2; }
+  /* With one on each side, the right one is below the left one until there is room for three. */
+  .with-left:not(.only-left) { grid-template: auto 1fr / 16rem minmax(0, 1fr); }
+  .with-left:not(.only-left) > :first-child { grid-row: 1 / 3; }
+  .with-left:not(.only-left) > :last-child { grid-area: 2 / 1; }
+}
+@media (min-width: 75rem) {
+  .with-left:not(.only-left) { grid-template: auto / 15rem minmax(0, 1fr) 17rem; }
+  .with-left:not(.only-left) > :first-child { grid-row: 1; }
+  .with-left:not(.only-left) > :last-child { grid-area: 1 / 3; }
 }
 .block img { max-width: 100%; height: auto; border-radius: var(--ph-radius); }
 .block > :first-child, .panel > :first-child { margin-top: 0; }
@@ -508,3 +520,9 @@ main .b-announcement.v-style-accent a { color: inherit; }
 .pick-bar .link { margin-left: auto; }
 @media (max-width: 40rem) { .pick-bar { position: static; } }
 .heading + .lead { margin-top: .6rem; }
+
+/* A topic that an extension shows in its own way, with the replies as comments. */
+.designed { margin-bottom: 2.5rem; }
+.designed > footer { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+.designed > footer { justify-content: space-between; }
+.comments { border-top: 1px solid var(--ph-line); padding-top: 1.5rem; margin-bottom: .6rem; }

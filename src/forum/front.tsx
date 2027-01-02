@@ -31,7 +31,7 @@ export function frontRoutes(app: App, web: Web) {
       if (!result) return null
       if ('redirect' in result) return c.redirect(result.redirect, 303)
       const title = result.title || null
-      return await web.page(c, title, <><h1 class={title ? undefined : 'unseen'}>{title ?? forum.settings.all.name}</h1>{result.body as Child}</>, 200, { page: null, ...meta })
+      return await web.page(c, title, <><h1 class={title ? undefined : 'unseen'}>{title ?? forum.settings.all.name}</h1>{result.body as Child}</>, 200, { page: null, of: front.layout, ...meta })
     } catch (err) {
       // The front page must never be the page that fails.
       forum.report(`extension ${front.extension}`, err)
@@ -41,7 +41,7 @@ export function frontRoutes(app: App, web: Web) {
 
   app.get('/', async (c) => {
     // An admin can look at one before choosing it.
-    const look = c.var.who.isAdmin ? c.req.query('front') : undefined
+    const look = c.var.who.isAdmin || c.get('draft') ? c.req.query('front') : undefined
     const id = look ?? forum.settings.all.frontPage
     return (id && (await chosen(c, id))) || own(c, '/')
   })

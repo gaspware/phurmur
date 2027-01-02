@@ -2,11 +2,13 @@ import type { Child } from 'hono/jsx'
 import { t } from '../core/i18n.ts'
 import type { C, Web } from '../web/context.tsx'
 import type { Section, Topic } from '../forum/queries.ts'
-import type { Block, Layout, PageKind } from './layout.ts'
+import { everyBlock, type Block, type Layout, type PageKind } from './layout.ts'
 import { readData, readVariants } from './types.ts'
 
 /** Which layout a page uses, and what it is about. Pages without one only get the header and footer. */
 export type View = { page: PageKind | 'own' | null; topic?: Topic | null; section?: Section | null; layout?: Layout
+  /** The page of an extension that the admin can arrange: <extension>:<id>. */
+  of?: string
   /** One of the admin pages, which look the same in every theme. */
   admin?: boolean
   /** The address of a feed with what this page lists. */
@@ -19,6 +21,12 @@ export async function renderArea(web: Web, c: C, view: View, layout: Layout, are
   const { forum } = web
   const { user } = c.var.who
   const editing = !!c.get('draft')
+  const query = Object.fromEntries(Object.entries(c.req.query()).filter((e): e is [string, string] => e[1] !== undefined))
+  /** With their data complete, as they will be shown. */
+  const blocksOf = (extension: string) => [...everyBlock(layout)].flatMap((b) => {
+    const other = forum.ext.blocks.get(b.type)
+    return other?.extension === extension ? [{ slug: other.def.slug, data: readData(other.def.schema?.fields ?? [], b.data) }] : []
+  })
 
   const one = async (block: Block, path: string): Promise<Child> => {
     if (block.show !== 'all' && !editing && (block.show === 'members') !== !!user) return null
@@ -35,7 +43,7 @@ export async function renderArea(web: Web, c: C, view: View, layout: Layout, are
       const data = readData(schema.fields ?? [], block.data)
       const slots = Object.fromEntries(await Promise.all((schema.slots ?? []).map(async (name) => [name, await list(block.slots[name] ?? [], `${path}/${name}`)] as const)))
       const context = {
-        ...web.slotContext(c, view.topic ?? null)(other?.extension ?? ''), page: view.page ?? 'other', section: view.section ?? null, slots,
+        ...web.slotContext(c, view.topic ?? null)(other?.extension ?? ''), page: view.of ?? view.page ?? 'other', section: view.section ?? null, slots, query, blocks: other ? blocksOf(other.extension) : [],
       }
       piece = (core ? await core.render(data, { ...context, c, variants }) : await other!.render(data, context as any)) as Child
     } catch (err) {

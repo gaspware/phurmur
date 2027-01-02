@@ -1,4 +1,4 @@
-import { raw } from 'hono/html'
+import { html, raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import { everyBlock } from '../blocks/layout.ts'
 import { t, tn } from '../core/i18n.ts'
@@ -103,7 +103,7 @@ export function forumRoutes(app: App, web: Web) {
           <h1 class="by"><SectionIcon section={section} />{section.name}</h1>
           <div class="row">
             {c.var.who.user && <WatchButton kind="section" id={section.id} on={await watches(sql, c.var.who.user.id, 'section', section.id)} title={t('Hear about new topics here')} />}
-            {(!c.var.who.user || c.var.who.can('topic.create', section.id)) && <a class="button" href={`/s/${section.slug}/new`}>{t('New topic')}</a>}
+            {(!c.var.who.user || c.var.who.can('topic.create', section.id)) && <a class="button" href={`/s/${section.slug}/new`}>{forum.ext.topicPage(section.id)?.write ?? t('New topic')}</a>}
           </div>
         </div>
         {section.description && <p class="lead">{section.description}</p>}
@@ -123,7 +123,7 @@ export function forumRoutes(app: App, web: Web) {
   })
 
   /** For search engines. Only visitors get the posts as data, because members don't need it. */
-  const metaOf = (topic: q.Topic, posts: q.Post[], page: number, full: boolean) => {
+  const metaOf = (topic: q.Topic, posts: q.Post[], page: number, full: boolean, article: boolean) => {
     const { origin } = forum.config
     const first = posts[0]?.number === 1 ? posts[0] : null
     const path = `${q.topicPath(topic)}${page > 1 ? `?page=${page}` : ''}`
@@ -133,7 +133,7 @@ export function forumRoutes(app: App, web: Web) {
     return {
       path, article: true, description: first ? excerpt(first.body, 200) : undefined, image,
       data: !full ? undefined : {
-        '@context': 'https://schema.org', '@type': 'DiscussionForumPosting', headline: topic.title,
+        '@context': 'https://schema.org', '@type': article ? 'Article' : 'DiscussionForumPosting', headline: topic.title,
         ...(first ? said(first) : { author: person(topic.author), datePublished: topic.createdAt }), url: `${origin}${q.topicPath(topic)}`, mainEntityOfPage: `${origin}${path}`,
         ...(image ? { image: `${origin}${image}` } : {}),
         interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/CommentAction', userInteractionCount: topic.replyCount },
@@ -172,27 +172,51 @@ export function forumRoutes(app: App, web: Web) {
       ...(mayWithdraw(who, { ...found, post }) ? [<a href={`/posts/${post.id}/withdraw`}>{t('Delete')}</a>] : []),
       ...postTools({ post, topic, who, moderator: reader.moderator }),
     ])
+    const footOf = (p: q.Post, i: number) => (
+      <PostFoot tools={menus[i]!} actions={topic.state === 'shown' && p.state === 'shown' ? actions[i]! : []} footer={footers[i]!}>
+        {user && topic.state === 'shown' && p.state === 'shown' && (
+          <form method="post" action={`/posts/${p.id}/save`}>
+            <button class="link" name="save" value={saved.has(p.id) ? 'no' : 'yes'} aria-pressed={saved.has(p.id) ? 'true' : 'false'}><Icon name="save" />{saved.has(p.id) ? t('Saved') : t('Save')}</button>
+          </form>
+        )}
+        <WriterTools found={{ ...found, post: p }} who={who} page={page} />
+      </PostFoot>
+    )
+    const shownBy = forum.ext.topicPage(section.id)
+    const main = posts[0]?.number === 1 && !picking && !(posts[0].authorId && unwanted.has(posts[0].authorId)) ? posts[0] : null
+    const design = (main && await shownBy?.render({
+      ...context(shownBy.extension), topic, section, post: main,
+      body: raw(bodies[0]!), tags: html`${<Tags tags={tags.get(topic.id)} />}`, tools: html`${footOf(main, 0)}`,
+    })) || null
+    /** The replies to a topic that an extension shows, also on the pages after the first. */
+    const comments = !!design || (!!shownBy && page > 1)
     return web.page(c, topic.title, (
       <>
         <Crumbs {...crumbStart(section)} sections={[...(await parentOf(c, section)), section]} />
-        <h1>{topic.title}</h1>
-        <Tags tags={tags.get(topic.id)} />
+        {design ? (
+          <>
+            {topic.state !== 'shown' && <p><StateTag state={topic.state} /></p>}
+            <article class="designed" id="post-1">{design}</article>
+            <h2 class="comments" id="comments">{t('Comments')}</h2>
+          </>
+        ) : <h1>{comments ? <a href={q.topicPath(topic)}>{topic.title}</a> : topic.title}</h1>}
+        {!comments && <Tags tags={tags.get(topic.id)} />}
         <div class="topic-bar">
           {topic.pinned && <span class="tag">{t('Pinned')}</span>}{topic.locked && <span class="tag">{t('Locked')}</span>}
-          <span class="meta" data-replies>{tn('{n} reply', '{n} replies', topic.replyCount)}</span>
+          <span class="meta" data-replies>{comments ? tn('{n} comment', '{n} comments', topic.replyCount) : tn('{n} reply', '{n} replies', topic.replyCount)}</span>
           {first !== null && first > 1 && <a href={q.postPath(topic, first)}>{t('Go to the first new post')}</a>}
           {user && (
             <form method="post" action={`/t/${topic.id}/follow`}>
               <button class="button quiet" name="follow" value={following ? 'no' : 'yes'}><Icon name="bell" />{following ? t('Stop following') : t('Follow')}</button>
             </form>
           )}
-          {v && <a class="button" href="#reply"><Icon name="reply" />{t('Reply')}</a>}
+          {v && <a class="button" href="#reply"><Icon name="reply" />{comments ? t('Write a comment') : t('Reply')}</a>}
         </div>
         {picking ? <PickPosts topic={topic} sections={sections} path={q.topicPath(topic)} page={page} />
           : reader.moderator && <TopicTools topic={topic} sections={sections} pick={`${q.topicPath(topic)}?pick&page=${page}`} />}
         {headers[0]!.length > 0 && <div class="notes">{headers[0]}</div>}
-        <div class="posts" data-live={page === pages ? `topic=${topic.id}` : undefined} data-new={t('New replies')}>
-        {posts.map((p, i) => (
+        <div class="posts" data-live={page === pages ? `topic=${topic.id}` : undefined} data-first={design ? 1 : undefined} data-new={comments ? t('New comments') : t('New replies')}>
+        {posts.map((p, i) => p === main && design ? null : (
           <>
           {first !== null && first > 1 && p.number === first && <p class="since">{t('New since your last visit')}</p>}
           <article class="post" id={`post-${p.number}`}>
@@ -205,14 +229,7 @@ export function forumRoutes(app: App, web: Web) {
             {p.authorId && unwanted.has(p.authorId)
               ? <details class="ignored"><summary>{t('You ignore {name}. Show what they wrote', { name: p.author! })}</summary><div class="body">{raw(bodies[i]!)}</div></details>
               : <div class="body">{raw(bodies[i]!)}</div>}
-            <PostFoot tools={menus[i]!} actions={topic.state === 'shown' && p.state === 'shown' ? actions[i]! : []} footer={footers[i]!}>
-              {user && topic.state === 'shown' && p.state === 'shown' && (
-                <form method="post" action={`/posts/${p.id}/save`}>
-                  <button class="link" name="save" value={saved.has(p.id) ? 'no' : 'yes'} aria-pressed={saved.has(p.id) ? 'true' : 'false'}><Icon name="save" />{saved.has(p.id) ? t('Saved') : t('Save')}</button>
-                </form>
-              )}
-              <WriterTools found={{ ...found, post: p }} who={who} page={page} />
-            </PostFoot>
+            {footOf(p, i)}
           </article>
           </>
         ))}
@@ -221,9 +238,9 @@ export function forumRoutes(app: App, web: Web) {
         <Pager path={q.topicPath(topic)} page={page} pages={pages} />
         {topic.locked && <p>{t('This topic is locked, so it takes no more replies.')}</p>}
         {!mayReply(topic, reader) ? null : !user ? <p><a href={`/sign-in?next=${encodeURIComponent(q.topicPath(topic))}`}>{t('Sign in')}</a> {t('to reply.')}</p>
-          : v && <WriteForm c={c} v={v} id="reply" action={`/t/${topic.id}/reply`} label={t('Your reply')} button={t('Post reply')} place={{ topicId: topic.id }} />}
+          : v && <WriteForm c={c} v={v} id="reply" action={`/t/${topic.id}/reply`} label={comments ? t('Your comment') : t('Your reply')} button={comments ? t('Post comment') : t('Post reply')} place={{ topicId: topic.id }} />}
       </>
-    ), written?.problem ? 400 : 200, { page: 'topic', topic, section, meta: metaOf(topic, posts, page, !user) })
+    ), written?.problem ? 400 : 200, { page: 'topic', of: comments ? shownBy!.layout : undefined, topic, section, meta: metaOf(topic, posts, page, !user, comments) })
   }
 
   app.get(`/t/:id${ID}/:slug?`, async (c) => {

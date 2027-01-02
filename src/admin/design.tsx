@@ -174,6 +174,8 @@ export function designRoutes(app: App, web: Web) {
   type Target = { key: string; name: string; areas: readonly string[]; page?: OwnPage }
   const findTarget = async (key: string): Promise<Target | null> => {
     if (Object.hasOwn(areas, key)) return { key, name: pageNames()[key as PageKind], areas: areas[key as PageKind] }
+    const other = forum.ext.layouts.get(key)
+    if (other) return { key, name: other.name, areas: ownAreas }
     const id = /^page-([1-9]\d{0,17})$/.exec(key)?.[1]
     const page = id ? await findPage(sql, { id }) : null
     return page && { key, name: page.title, areas: ownAreas, page }
@@ -181,6 +183,8 @@ export function designRoutes(app: App, web: Web) {
   /** An address where the layout can be seen. */
   const exampleOf = async (c: C, key: string, page?: OwnPage): Promise<string | null> => {
     if (page) return `/p/${page.slug}`
+    const other = forum.ext.layouts.get(key)
+    if (other) return other.example()
     if (key === 'profile') return `/u/${encodeURIComponent(c.var.who.user!.username)}`
     if (key === 'topic') return findTopics(sql, { limit: 1 }).then(([x]) => (x ? topicPath(x) : null))
     if (key === 'section') return listSections(sql).then(([s]) => (s ? `/s/${s.slug}` : null))
@@ -205,9 +209,9 @@ export function designRoutes(app: App, web: Web) {
     const target = await findTarget(c.req.param('key') ?? 'home')
     if (!target) return web.notFound(c)
     const { key, page } = target
-    const layout = page?.layout ?? themes.layout(key as PageKind)
+    const layout = page?.layout ?? themes.layout(key)
     const names = areaNames()
-    const tabs = [...Object.entries(pageNames()), ...(await listPages(sql)).map((p) => [`page-${p.id}`, p.title] as const)]
+    const tabs = [...Object.entries(pageNames()), ...[...forum.ext.layouts].map(([k, x]) => [k, `${x.from}: ${x.name}`] as const), ...(await listPages(sql)).map((p) => [`page-${p.id}`, p.title] as const)]
     return show(c, t('Layout'), (
       <>
         <nav class="tabs" aria-label={t('Page')}>
@@ -218,7 +222,7 @@ export function designRoutes(app: App, web: Web) {
           <Preview />
         </div>
         {!page && (
-          <form method="post" action={`/admin/layout/${key}/reset`} id="reset" hidden={!themes.isChanged(key as PageKind)}>
+          <form method="post" action={`/admin/layout/${key}/reset`} id="reset" hidden={!themes.isChanged(key)}>
             <button class="button quiet">{t('Go back to the theme’s own layout')}</button>
           </form>
         )}
@@ -237,7 +241,7 @@ export function designRoutes(app: App, web: Web) {
     try {
       const layout = parseLayout((await web.form(c)).keep('layout'), target)
       if (target.page) await sql`UPDATE pages SET layout = ${sql.json(layout as any)} WHERE id = ${target.page.id}`
-      else await themes.saveLayout(target.key as PageKind, layout)
+      else await themes.saveLayout(target.key, layout)
     } catch (err) {
       return c.json({ problem: errorText(err) }, 400)
     }
@@ -256,8 +260,8 @@ export function designRoutes(app: App, web: Web) {
   })
   app.post('/admin/layout/:key/reset', async (c) => {
     const key = c.req.param('key')
-    if (!Object.hasOwn(areas, key)) return web.notFound(c)
-    await themes.resetLayout(key as PageKind)
+    if (!Object.hasOwn(areas, key) && !forum.ext.layouts.has(key)) return web.notFound(c)
+    await themes.resetLayout(key)
     return saved(c, `/admin/layout/${key}`)
   })
 
@@ -267,7 +271,7 @@ export function designRoutes(app: App, web: Web) {
     const now = forum.settings.all.frontPage
     const choices: { id: string; name: string; help?: string; from?: string; edit?: string }[] = [
       { id: '', name: t('The forum'), help: t('The blocks you choose under Layout, such as the sections and the newest topics.'), edit: '/admin/layout/home' },
-      ...[...forum.ext.frontPages].map(([id, x]) => ({ id, name: x.name, help: x.description, from: x.from, edit: `/admin/extensions/${x.extension}` })),
+      ...[...forum.ext.frontPages].map(([id, x]) => ({ id, name: x.name, help: x.description, from: x.from, edit: x.layout ? `/admin/layout/${x.layout}` : `/admin/extensions/${x.extension}` })),
       ...(await listPages(sql)).filter((p) => p.published).map((p) => ({ id: `page:${p.id}`, name: p.title, help: t('One of your own pages.'), edit: `/admin/layout/page-${p.id}` })),
     ]
     const gone = now !== '' && !choices.some((x) => x.id === now)

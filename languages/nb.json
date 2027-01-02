@@ -1261,5 +1261,13 @@
   "Look at it": "Se på den",
   "Change it": "Endre den",
   "Extensions can add more, and you can make your own under Pages.": "Utvidelser kan legge til flere, og du kan lage dine egne under Sider.",
-  "That one isn’t here any more. Choose another.": "Den er ikke her lenger. Velg en annen."
+  "That one isn’t here any more. Choose another.": "Den er ikke her lenger. Velg en annen.",
+  "Comments": "Kommentarer",
+  "Write a comment": "Skriv en kommentar",
+  "New comments": "Nye kommentarer",
+  "Your comment": "Din kommentar",
+  "Post comment": "Publiser kommentar",
+  "{n} comment": "{n} kommentar",
+  "{n} comments": "{n} kommentarer",
+  "Beside, on the left": "Ved siden av, til venstre"
 }

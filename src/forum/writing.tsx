@@ -194,11 +194,11 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, checkTags, ad
 
   // A new topic
 
-  const newTopicPage = (c: C, section: q.Section, v: Written) => web.page(c, t('New topic'), (
+  const newTopicPage = (c: C, section: q.Section, v: Written) => web.page(c, forum.ext.topicPage(section.id)?.write ?? t('New topic'), (
     <>
       <Crumbs {...crumbStart(section)} sections={[section]} />
-      <h1>{t('New topic')}</h1>
-      <WriteForm c={c} v={v} title label={t('Message')} button={t('Post topic')} place={{ sectionId: section.id }} />
+      <h1>{forum.ext.topicPage(section.id)?.write ?? t('New topic')}</h1>
+      <WriteForm c={c} v={v} title label={t('Message')} button={forum.ext.topicPage(section.id)?.publish ?? t('Post topic')} place={{ sectionId: section.id }} />
     </>
   ), v.problem ? 400 : 200)
   app.get('/s/:slug/new', async (c) => {

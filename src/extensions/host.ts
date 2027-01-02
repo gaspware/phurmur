@@ -2,6 +2,7 @@ import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { html, raw } from 'hono/html'
+import { ownAreas, readLayout, type Layout } from '../blocks/layout.ts'
 import { checkBlock, type BlockInfo, type Option } from '../blocks/types.ts'
 import type { Forum } from '../core/forum.ts'
 import { formatDate, inLanguage, language, readLanguages, translator, type Texts } from '../core/i18n.ts'
@@ -14,7 +15,7 @@ import { findMember, membersOf } from '../members/queries.ts'
 import { checkPost } from '../moderation/check.ts'
 import type { FromMarketplace, Origin } from '../marketplace/marketplace.ts'
 import { log as logModeration } from '../moderation/queries.ts'
-import type { BlockContext, CheckResult, Events, ExtensionApi, Html, Member, RouteRequest, RouteResult, Section, Setup, SlotContext, Slots } from './api.ts'
+import type { BlockContext, CheckResult, Events, ExtensionApi, Html, Member, RouteRequest, RouteResult, Section, Setup, SlotContext, Slots, TopicPage } from './api.ts'
 import { personHtml } from '../web/parts.tsx'
 import { parseManifest, type Capability, type Manifest } from './manifest.ts'
 import { unpack } from './package.ts'
@@ -44,6 +45,8 @@ type Loaded = {
   links: Parameters<ExtensionApi['link']>[0][]
   home?: { label: string; path: string }
   frontPages: Parameters<ExtensionApi['frontPage']>[0][]
+  layouts: (Omit<Parameters<ExtensionApi['layout']>[0], 'blocks'> & { blocks: Layout })[]
+  topicPages: Parameters<ExtensionApi['topicPage']>[0][]
   jobs: Map<string, (data: any) => unknown>
   schedules: { name: string; minutes: number; run: () => unknown }[]
   stop: (() => unknown)[]
@@ -59,6 +62,7 @@ export type Installed = {
 const bundledDir = fileURLToPath(new URL('../../extensions/', import.meta.url))
 const schemaOf = (id: string) => `ext_${id.replaceAll('-', '_')}`
 const permissionId = (extension: string, id: string) => `${extension}:${id}`
+const idOfPage = /^[a-z][a-z0-9-]{0,40}$/
 const splitPath = (path: string) => path.split('/').filter(Boolean)
 /** Callers can have more, such as the email address, which is not for extensions. */
 const plain = ({ id, username, createdAt, avatar }: Member): Member => ({ id, username, createdAt, avatar })
@@ -267,7 +271,7 @@ export class ExtensionHost {
     }
     const x: Loaded = {
       manifest, dir, assets: `/x-assets/${row.id}/${row.folder?.split('/')[1] ?? manifest.version}/`, sql: partial.sql,
-      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], links: [], frontPages: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
+      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], links: [], frontPages: [], layouts: [], topicPages: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
     }
     partial.x = x
     const module = (await import(pathToFileURL(join(dir, manifest.entry)).href)) as { default?: Setup }
@@ -320,6 +324,7 @@ export class ExtensionHost {
         x.blocks.push(def)
       },
       markdown: (text) => raw(renderMarkdown(String(text))),
+      raw: (finished) => raw(String(finished)),
       postHtml: (change) => void x.postHtml.push(change),
       checkPost: (check) => void x.checks.push(check),
       memberData: (def) => void x.memberData.push(def),
@@ -338,8 +343,17 @@ export class ExtensionHost {
       url: (path) => `/x/${id}/${splitPath(path).join('/')}`,
       frontPage: (def) => {
         need('pages')
-        if (!/^[a-z][a-z0-9-]{0,40}$/.test(def.id) || x.frontPages.some((p) => p.id === def.id)) throw new Error(`"${def.id}" is taken, or not a valid id for a front page`)
+        if (!idOfPage.test(def.id) || x.frontPages.some((p) => p.id === def.id)) throw new Error(`"${def.id}" is taken, or not a valid id for a front page`)
         x.frontPages.push(def)
+      },
+      layout: (def) => {
+        need('pages')
+        if (!idOfPage.test(def.id) || x.layouts.some((l) => l.id === def.id)) throw new Error(`"${def.id}" is taken, or not a valid id for a layout`)
+        x.layouts.push({ ...def, blocks: readLayout(def.blocks, ownAreas) })
+      },
+      topicPage: (def) => {
+        need('pages')
+        x.topicPages.push(def)
       },
       link: (def) => {
         need('pages')
@@ -554,10 +568,51 @@ export class ExtensionHost {
 
   /** What the admin can choose as the front page, by the value of the setting. */
   get frontPages() {
-    return new Map<string, { extension: string; from: string; name: string; description?: string; render: Loaded['frontPages'][0]['render'] }>(this.#loaded.flatMap((x) => x.frontPages.map((def) => {
+    return new Map<string, { extension: string; from: string; name: string; description?: string; render: Loaded['frontPages'][0]['render']; layout?: string }>(this.#loaded.flatMap((x) => x.frontPages.map((def) => {
       const { t } = translator(x.languages)
-      return [`${x.manifest.id}:${def.id}`, { extension: x.manifest.id, from: t(x.manifest.name), name: t(def.name), description: def.description && t(def.description), render: def.render }] as const
+      return [`${x.manifest.id}:${def.id}`, { extension: x.manifest.id, from: t(x.manifest.name), name: t(def.name), description: def.description && t(def.description), render: def.render, layout: def.layout && `${x.manifest.id}:${def.layout}` }] as const
     })))
+  }
+
+  /** The pages of extensions that can be arranged under Layout, by <extension>:<id>. */
+  get layouts() {
+    return new Map<string, { extension: string; from: string; name: string; layout: Layout; example: () => Promise<string | null> }>(this.#loaded.flatMap((x) => x.layouts.map((def) => {
+      const { t } = translator(x.languages)
+      const id = `${x.manifest.id}:${def.id}`
+      const front = x.frontPages.find((p) => p.layout === def.id)
+      // Its own blocks go by their slug there, because it may not know its id.
+      const named = (layout: Layout): Layout => Object.fromEntries(Object.entries(layout).map(([area, list]) =>
+        [area, list.map((b) => ({ ...b, type: x.blocks.some((o) => o.slug === b.type) ? `${x.manifest.id}-${b.type}` : b.type, slots: named(b.slots) }))]))
+      return [id, {
+        extension: x.manifest.id, from: t(x.manifest.name), name: t(def.name), layout: named(def.blocks),
+        example: async () => {
+          if (front) return `/?front=${x.manifest.id}:${front.id}`
+          return (await this.#each([{ x, run: () => def.example?.() ?? null }]))[0] ?? null
+        },
+      }] as const
+    })))
+  }
+
+  /** The extension that shows the topics of this section in its own way. */
+  topicPage(sectionId: string) {
+    for (const x of this.#loaded) for (const def of x.topicPages) {
+      try {
+        if (!def.section(sectionId)) continue
+      } catch (err) {
+        this.forum.report(`extension ${x.manifest.id}`, err)
+        continue
+      }
+      const { t } = translator(x.languages)
+      return {
+        extension: x.manifest.id, layout: def.layout && `${x.manifest.id}:${def.layout}`, write: def.words?.write && t(def.words.write), publish: def.words?.publish && t(def.words.publish),
+        /** Null when it has nothing to show, or fails. */
+        render: async (page: TopicPage) => (await this.#each([{ x, run: async () => {
+          const piece = await def.render(page)
+          return piece == null || piece === false || piece === '' ? null : await html`${piece}`
+        } }]))[0] ?? null,
+      }
+    }
+    return null
   }
 
   findRoute(method: string, id: string, path: string) {
