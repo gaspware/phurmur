@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it'
 import { MarkdownParser, MarkdownSerializer, type MarkdownSerializerState, defaultMarkdownParser, defaultMarkdownSerializer, schema as base } from 'prosemirror-markdown'
 import { Schema, type Node } from 'prosemirror-model'
 import { tableNodes } from 'prosemirror-tables'
+import { boxes, boxRules } from '../core/boxes.ts'
 import { spoilers } from '../core/spoiler.ts'
 
 /**
@@ -33,8 +34,10 @@ export const schema = new Schema({
     .update('image', {
       ...nodes.get('image' as never) as object,
       // Pictures on other sites are not shown in posts, so they don't come along when pasting.
-      parseDOM: [{ tag: 'img[src]', getAttrs: (dom: HTMLElement) => (upload.test(dom.getAttribute('src')!) ? { src: dom.getAttribute('src'), alt: dom.getAttribute('alt') } : false) }],
-      toDOM: ({ attrs: { src, alt } }: Node) => (upload.test(src) ? ['img', { src, alt: alt ?? '' }] : ['span', { class: 'outside' }, alt || src]),
+      parseDOM: [{
+        tag: 'span.captioned', getAttrs: (dom: HTMLElement) => ({ src: dom.querySelector('img')?.getAttribute('src') ?? '', alt: dom.querySelector('img')?.alt ?? null, title: dom.textContent || null }),
+      }, { tag: 'img[src]', getAttrs: (dom: HTMLElement) => (upload.test(dom.getAttribute('src')!) ? { src: dom.getAttribute('src'), alt: dom.getAttribute('alt') } : false) }],
+      toDOM: ({ attrs: { src, alt, title } }: Node) => (upload.test(src) ? (title ? ['span', { class: 'captioned' }, ['img', { src, alt: alt ?? '' }], ['span', { class: 'caption' }, title]] : ['img', { src, alt: alt ?? '' }]) : ['span', { class: 'outside' }, alt || src]),
     })
     .addToEnd('hidden_block', {
       content: 'block+', group: 'block', defining: true, attrs: { title: { default: '' } },
@@ -43,6 +46,14 @@ export const schema = new Schema({
         { tag: 'details.spoiler', getAttrs: (dom: HTMLElement) => ({ title: dom.querySelector('summary')?.textContent ?? '' }) }, { tag: 'summary', ignore: true },
       ],
       toDOM: (node: Node) => ['div', { class: 'spoiler-block', 'data-title': node.attrs.title }, 0],
+    })
+    .append({
+      ...Object.fromEntries(boxes.map((kind) => [kind, {
+        content: kind === 'columns' ? 'column+' : 'block+', group: 'block', defining: true, attrs: kind === 'note' ? { title: { default: '' } } : {},
+        parseDOM: [{ tag: `div.md-${kind}`, getAttrs: (dom: HTMLElement) => (kind === 'note' ? { title: dom.dataset.title ?? dom.querySelector(':scope > .md-title')?.textContent ?? '' } : null) }, ...(kind === 'note' ? [{ tag: 'p.md-title', ignore: true }] : [])],
+        toDOM: (node: Node) => ['div', { class: `md-${kind}`, 'data-title': node.attrs.title || null }, 0],
+      }])),
+      column: { content: 'block+', defining: true, selectable: false, parseDOM: [{ tag: 'div', context: 'columns/' }], toDOM: () => ['div', 0] },
     })
     .append(tableNodes({ tableGroup: 'block', cellContent: 'paragraph', cellAttributes: { align } })),
   marks: (marks as any).update('link', {
@@ -59,10 +70,12 @@ export const schema = new Schema({
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 spoilers(md)
+boxRules(md)
 const parser = new MarkdownParser(schema, md, {
   ...defaultMarkdownParser.tokens,
   softbreak: { node: 'hard_break' }, hardbreak: { node: 'hard_break' }, s: { mark: 'strike' },
   spoiler: { mark: 'spoiler' }, spoiler_block: { block: 'hidden_block', getAttrs: (token) => ({ title: token.info }) },
+  ...Object.fromEntries(boxes.map((kind) => [kind, { block: kind, getAttrs: (token: { info: string }) => (kind === 'note' ? { title: token.info } : null) }])), column: { block: 'column' },
   table: { block: 'table' }, tr: { block: 'table_row' }, thead: { ignore: true }, tbody: { ignore: true },
   // As written, because Markdown in a description isn't shown.
   image: { node: 'image', getAttrs: (token) => ({ src: token.attrGet('src'), title: token.attrGet('title') || null, alt: token.content || null }) },
@@ -103,6 +116,25 @@ export function escape(text: string, atStart: boolean): string {
 
 type Inner = MarkdownSerializerState & { inlineContext: { text: string } | null; inAutolink?: boolean; closed: Node | null }
 const lineStart = (state: MarkdownSerializerState) => /(^|\n)$/.test((state as Inner).inlineContext?.text ?? '')
+/** More colons than any box inside it has. */
+function colons(node: Node): string {
+  let most = 3
+  node.descendants((inner) => {
+    if (!(boxes as readonly string[]).includes(inner.type.name)) return
+    most = Math.max(most, colons(inner).length)
+    return false
+  })
+  return ':'.repeat(most + 1)
+}
+/** What is between two lines with colons. */
+function within(state: MarkdownSerializerState, node: Node) {
+  state.ensureNewLine()
+  state.renderContent(node)
+  // Otherwise an empty line comes before the end.
+  ;(state as Inner).closed = null
+  state.ensureNewLine()
+}
+let hidden = false
 const { link } = defaultMarkdownSerializer.marks as unknown as { link: { open: Function; close: Function } }
 const serializer = new MarkdownSerializer({
   ...defaultMarkdownSerializer.nodes,
@@ -121,15 +153,27 @@ const serializer = new MarkdownSerializer({
     state.write(parent.type.name === 'heading' ? ' ' : '\n')
   },
   hidden_block: (state, node) => {
+    // The end of one inside another would be the end of both.
+    if (hidden) return state.renderContent(node)
+    hidden = true
     state.write(`:::spoiler ${node.attrs.title}`.trimEnd())
-    state.ensureNewLine()
-    state.renderContent(node)
-    // Otherwise an empty line comes before the end.
-    ;(state as Inner).closed = null
-    state.ensureNewLine()
+    within(state, node)
     state.write(':::')
+    hidden = false
     state.closeBlock(node)
   },
+  ...Object.fromEntries(boxes.map((kind) => [kind, (state: MarkdownSerializerState, node: Node) => {
+    const fence = colons(node)
+    state.write(`${fence}${kind} ${node.attrs.title ?? ''}`.trimEnd())
+    if (kind === 'columns') node.forEach((column, _, i) => {
+      if (i) state.write(`${fence}next`)
+      within(state, column)
+    })
+    else within(state, node)
+    state.write(fence)
+    state.closeBlock(node)
+  }])),
+  column: (state, node) => state.renderContent(node),
   table: (state, node) => {
     const lines: string[] = []
     node.forEach((row, _, i) => {

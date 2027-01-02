@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it'
 import { t } from './i18n.ts'
+import { boxes, boxRules } from './boxes.ts'
 import { spoilers, withoutSpoilers } from './spoiler.ts'
 
 export type Env = {
@@ -16,6 +17,7 @@ const MENTION = /@([\p{L}\p{N}_-]{2,30})(?![\p{L}\p{N}_-])/uy
 // and similar links. The page's Content-Security-Policy is the second barrier.
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 spoilers(md)
+boxRules(md)
 
 md.inline.ruler.before('link', 'mention', (state, silent) => {
   if (state.src[state.pos] !== '@' || state.linkLevel > 0) return false
@@ -37,6 +39,22 @@ md.renderer.rules.mention = (tokens, i, _options, env: any) => {
 md.renderer.rules.spoiler_open = () => `<span class="spoiler" tabindex="0" title="${md.utils.escapeHtml(t('Hidden text. Click to show it.'))}">`
 md.renderer.rules.spoiler_block_open = (tokens, i) => `<details class="spoiler"><summary>${md.utils.escapeHtml(tokens[i]!.info || t('Hidden text'))}</summary>\n`
 
+for (const kind of boxes) md.renderer.rules[`${kind}_open`] = (tokens, i) => {
+  const title = md.utils.escapeHtml(tokens[i]!.info)
+  return `<div class="md-${kind}"${kind === 'note' ? ' role="note"' : ''}>${title && `<p class="md-title">${title}</p>`}\n`
+}
+
+// A picture with a line to itself and a text in quotes after the address gets that text below it.
+md.core.ruler.push('caption', (state) => {
+  for (const [i, { type, children }] of state.tokens.entries()) {
+    const [open, close] = [state.tokens[i - 1], state.tokens[i + 1]]
+    if (type !== 'inline' || children?.length !== 1 || children[0]!.type !== 'image' || open?.type !== 'paragraph_open' || open.hidden) continue
+    if (!children[0]!.attrGet('title') || !isUpload(String(children[0]!.attrGet('src') ?? ''))) continue
+    open.tag = close!.tag = 'figure'
+    children[0]!.meta = { caption: children[0]!.attrGet('title') }
+  }
+})
+
 // Only uploaded images are shown. One from another site would tell that site who reads
 // the topic, so it becomes a link.
 const isUpload = (src: string) => /^\/uploads\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/.test(src)
@@ -46,7 +64,7 @@ md.renderer.rules.image = (tokens, i) => {
   const alt = md.utils.escapeHtml(token.content)
   const at = md.utils.escapeHtml(src)
   return isUpload(src)
-    ? `<img src="${at}" alt="${alt}" loading="lazy">`
+    ? `<img src="${at}" alt="${alt}" loading="lazy">${token.meta?.caption ? `<figcaption>${md.utils.escapeHtml(String(token.meta.caption))}</figcaption>` : ''}`
     : `<a href="${at}" rel="nofollow ugc noopener">${alt || at}</a>`
 }
 
@@ -81,7 +99,7 @@ const { Token } = new md.core.State('', md, {})
 /** Puts a few words where a spoiler was. */
 function cover(tokens: Tokens): Tokens {
   const out: Tokens = []
-  let inside = false
+  let inside = 0
   for (const token of tokens) {
     const open = token.type === 'spoiler_open' || token.type === 'spoiler_block_open'
     if (open && !inside) {
@@ -90,8 +108,8 @@ function cover(tokens: Tokens): Tokens {
       words.content = block ? `<p>(${md.utils.escapeHtml(t('Hidden text'))})</p>\n` : `(${t('Hidden text')})`
       out.push(words)
     }
-    if (open) inside = true
-    else if (token.type === 'spoiler_close' || token.type === 'spoiler_block_close') inside = false
+    if (open) inside++
+    else if (token.type === 'spoiler_close' || token.type === 'spoiler_block_close') inside--
     else if (!inside) {
       if (token.children) token.children = cover(token.children)
       out.push(token)
@@ -144,7 +162,7 @@ export function excerpt(source: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length).replace(/\s+\S*$/, '')}…`
 }
 /** The address of the first uploaded picture in a post. */
-export const firstImage = (source: string) => /!\[[^\]]*\]\((\/uploads\/[0-9a-f]{32}\.(?:png|jpg|gif|webp))\)/.exec(withoutSpoilers(source, ''))?.[1] ?? null
+export const firstImage = (source: string) => /!\[[^\]]*\]\((\/uploads\/[0-9a-f]{32}\.(?:png|jpg|gif|webp))[)\s]/.exec(withoutSpoilers(source, ''))?.[1] ?? null
 
 /** Every name after an @, also ones that turn out to be code or nobody's. */
 export const possibleMentions = (source: string) => [...source.matchAll(/@([\p{L}\p{N}_-]{2,30})/gu)].map((m) => m[1]!.toLowerCase())

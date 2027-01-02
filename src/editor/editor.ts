@@ -1,4 +1,4 @@
-import { baseKeymap, chainCommands, createParagraphNear, exitCode, lift, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands'
+import { baseKeymap, chainCommands, createParagraphNear, exitCode, lift, setBlockType, splitBlock, toggleMark, wrapIn } from 'prosemirror-commands'
 import { dropCursor } from 'prosemirror-dropcursor'
 import { gapCursor } from 'prosemirror-gapcursor'
 import { history, redo, undo } from 'prosemirror-history'
@@ -9,6 +9,7 @@ import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirr
 import { type Command, EditorState, NodeSelection, Plugin, Selection, TextSelection, type Transaction } from 'prosemirror-state'
 import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, deleteTable, goToNextCell, isInTable, tableEditing } from 'prosemirror-tables'
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view'
+import { boxes } from '../core/boxes.ts'
 import { schema, toDoc, toMarkdown } from './markdown.ts'
 
 /** What public/write.js adds to the form, and what it uses from here. */
@@ -80,10 +81,13 @@ const toggleSpoiler: Command = (state, dispatch) => {
   return toggleWrap(n.hidden_block!)(state, dispatch)
 }
 const cell = (type: NodeType) => type.createAndFill()!
+const newTable = () => {
+  const row = (type: NodeType) => n.table_row!.create(null, [cell(type), cell(type)])
+  return n.table!.create(null, [row(n.table_header!), row(n.table_cell!), row(n.table_cell!)])
+}
 const addTable: Command = (state, dispatch) => {
   if (isInTable(state)) return false
-  const row = (type: NodeType) => n.table_row!.create(null, [cell(type), cell(type)])
-  const table = n.table!.create(null, [row(n.table_header!), row(n.table_cell!), row(n.table_cell!)])
+  const table = newTable()
   if (dispatch) {
     const { tr, at } = putBlocks(state, Fragment.from(table))
     dispatch(tr.setSelection(Selection.near(tr.doc.resolve(at + 1))).scrollIntoView())
@@ -130,14 +134,143 @@ function putBlocks(state: EditorState, content: Fragment, atEnd = false) {
   const table = atEnd ? 0 : within(state, n.table!)
   const depth = table || $at.depth
   if (depth) [from, to] = [$at.after(depth), $at.after(depth)]
-  const empty = (node: Node | null | undefined) => node?.type === n.paragraph && !node?.childCount
   const last = depth ? (table ? null : $at.parent) : state.doc.lastChild
   if (empty(last)) from = to - last!.nodeSize
   tr.replaceWith(from, to, content)
   const end = from + content.size
+  // Pictures follow each other there, and the last one is chosen so that it can get a text.
+  if (pictureBoxes.includes(tr.doc.resolve(from).parent.type)) {
+    const last = tr.doc.resolve(end).nodeBefore
+    const picture = last && last.type === n.paragraph && last.childCount === 1 && last.firstChild!.type === n.image
+    return { tr: tr.setSelection(picture ? NodeSelection.create(tr.doc, end - 2) : Selection.near(tr.doc.resolve(end), -1)), at: from }
+  }
   if (tr.doc.resolve(end).nodeAfter?.type !== n.paragraph) tr.insert(end, n.paragraph!.create())
   tr.setSelection(TextSelection.near(tr.doc.resolve(end + 1)))
   return { tr, at: from }
+}
+
+// Whole blocks, which can be added, moved, copied and removed
+
+const pictureBoxes = [n.gallery!, n.wide!]
+const boxTypes = boxes.map((kind) => n[kind]!)
+const holders = [n.doc!, n.note!, n.gallery!, n.wide!, n.column!, n.hidden_block!]
+type Found = { pos: number; node: Node }
+const empty = (node: Node | null | undefined): boolean => !!node && node.type === n.paragraph && !node.childCount
+
+/** The innermost block around a place, where a list, table or quote is one block. */
+function blockAt(doc: Node, pos: number): Found | null {
+  const $at = doc.resolve(pos)
+  for (let d = $at.depth; d > 0; d--) if (holders.includes($at.node(d - 1).type)) return { pos: $at.before(d), node: $at.node(d) }
+  const node = $at.nodeAfter ?? $at.nodeBefore
+  return node?.isBlock && node.type !== n.column ? { pos: $at.nodeAfter ? pos : pos - node.nodeSize, node } : null
+}
+/** The block that is chosen, or that the cursor is in. */
+const current = ({ selection, doc }: EditorState): Found | null =>
+  (selection instanceof NodeSelection && selection.node.isBlock ? { pos: selection.from, node: selection.node } : blockAt(doc, selection.from))
+/** The box a block is in, if any. */
+function boxAround(doc: Node, pos: number): Found | null {
+  const $at = doc.resolve(pos)
+  for (let d = $at.depth; d > 0; d--) if ([...boxTypes, n.hidden_block].includes($at.node(d).type)) return { pos: $at.before(d), node: $at.node(d) }
+  return null
+}
+/** Takes a block away, with its box when it was the only thing in it. */
+function takeOut(tr: Transaction, { pos, node }: Found) {
+  const $at = tr.doc.resolve(pos)
+  if ($at.parent.childCount > 1) return tr.delete(pos, pos + node.nodeSize)
+  if (!$at.depth || $at.parent.type === n.column) return tr.replaceWith(pos, pos + node.nodeSize, n.paragraph!.create())
+  return takeOut(tr, { pos: $at.before(), node: $at.parent })
+}
+/** Past the block before or after it, and out of a box at its edge. */
+const moveBlock = (way: -1 | 1): Command => (state, dispatch) => {
+  const block = current(state)
+  if (!block) return false
+  const { pos, node } = block
+  const $at = state.doc.resolve(pos)
+  const other = $at.parent.maybeChild($at.index() + way)
+  let to: number
+  if (other) {
+    // The last line stays last.
+    if (!$at.depth && way > 0 && empty(other) && $at.index() + 2 === $at.parent.childCount) return false
+    to = way < 0 ? pos - other.nodeSize : pos + node.nodeSize + other.nodeSize
+  } else if (!$at.depth) return false
+  else {
+    to = way < 0 ? $at.before() : $at.after()
+    // Into the next column, or out of them.
+    if ($at.parent.type === n.column) to += way
+  }
+  if (!dispatch) return true
+  const { selection } = state
+  const inside = selection.from - pos
+  const tr = takeOut(state.tr, block)
+  const at = tr.mapping.map(to, way < 0 ? -1 : 1)
+  tr.insert(at, node)
+  tr.setSelection(selection instanceof NodeSelection && selection.node === node ? NodeSelection.create(tr.doc, at) : Selection.near(tr.doc.resolve(Math.min(at + inside, tr.doc.content.size))))
+  dispatch(tr.scrollIntoView())
+  return true
+}
+const copyBlock: Command = (state, dispatch) => {
+  const block = current(state)
+  if (!block || empty(block.node)) return false
+  const at = block.pos + block.node.nodeSize
+  const tr = state.tr.insert(at, block.node)
+  dispatch?.(tr.setSelection(NodeSelection.isSelectable(block.node) ? NodeSelection.create(tr.doc, at) : Selection.near(tr.doc.resolve(at + 1))).scrollIntoView())
+  return true
+}
+const removeBlock: Command = (state, dispatch) => {
+  const block = current(state)
+  if (!block || (empty(block.node) && state.doc.childCount === 1)) return false
+  const tr = takeOut(state.tr, block)
+  dispatch?.(tr.setSelection(Selection.near(tr.doc.resolve(Math.min(block.pos, tr.doc.content.size)))).scrollIntoView())
+  return true
+}
+const chooseBox: Command = (state, dispatch) => {
+  const block = current(state)
+  const box = block && boxAround(state.doc, block.pos)
+  if (!box) return false
+  dispatch?.(state.tr.setSelection(NodeSelection.create(state.doc, box.pos)))
+  return true
+}
+/** Instead of an empty line, or below the block the cursor is in. */
+const addBlock = (make: () => Node): Command => (state, dispatch) => {
+  const block = current(state)
+  if (!block) return false
+  const at = empty(block.node) ? block.pos : block.pos + block.node.nodeSize
+  const node = make()
+  if (!dispatch) return true
+  const tr = state.tr.replaceWith(at, block.pos + block.node.nodeSize, node)
+  const after = at + node.nodeSize
+  if (node.isLeaf && !tr.doc.resolve(after).nodeAfter) tr.insert(after, n.paragraph!.create())
+  dispatch(tr.setSelection(Selection.near(tr.doc.resolve(node.isLeaf ? after : at + 1))).scrollIntoView())
+  return true
+}
+/** Enter on an empty line in a column makes another line, and on the last one goes on below the columns. */
+const leaveColumn: Command = (state, dispatch) => {
+  const { $from, empty: cursor } = state.selection
+  if (!cursor || !empty($from.parent) || $from.node(-1)?.type !== n.column) return false
+  if ($from.index(-1) < $from.node(-1).childCount - 1 || $from.node(-1).childCount === 1) return splitBlock(state, dispatch)
+  const tr = state.tr.delete($from.before(), $from.after())
+  const at = tr.mapping.map($from.after(-2))
+  tr.insert(at, n.paragraph!.create())
+  dispatch?.(tr.setSelection(Selection.near(tr.doc.resolve(at + 1))).scrollIntoView())
+  return true
+}
+const changeColumns = (way: -1 | 1): Command => (state, dispatch) => {
+  const depth = within(state, n.column!)
+  if (!depth) return false
+  const { $from } = state.selection
+  const columns = $from.node(depth - 1)
+  if (way > 0) {
+    if (columns.childCount > 3) return false
+    const at = $from.after(depth)
+    const tr = state.tr.insert(at, n.column!.createAndFill()!)
+    dispatch?.(tr.setSelection(Selection.near(tr.doc.resolve(at + 1))))
+    return true
+  }
+  // The last but one leaves what is in the other, without columns.
+  const tr = columns.childCount > 2 ? state.tr.delete($from.before(depth), $from.after(depth))
+    : state.tr.replaceWith($from.before(depth - 1), $from.after(depth - 1), columns.child(1 - $from.index(depth - 1)).content)
+  dispatch?.(tr.setSelection(Selection.near(tr.doc.resolve($from.before(depth - 1) + 1))))
+  return true
 }
 
 const markRule = (pattern: RegExp, type: MarkType) => new InputRule(pattern, (state, match, start, end) => {
@@ -222,6 +355,16 @@ const icons: Record<string, string> = {
   more: 'M12 5v14M5 12h14',
   check: 'm5 12 5 5 9-10',
   markdown: 'M3 6h18v12H3zM6.500 15V9.500L9 12l2.500-2.500V15M16.500 9v6m-2.200-2.200 2.200 2.200 2.200-2.200',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  below: 'M12 5v14M6 13l6 6 6-6',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  remove: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5',
+  box: 'M4 4h16v16H4zM8 9h8M8 13h5',
+  columns: 'M4 5h16v14H4zM12 5v14',
+  gallery: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  wide: 'M3 7h18v10H3zM8 12H6m10 0h2',
+  line: 'M4 12h16',
+  grip: 'M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01',
   undo: 'M8 6 4 10l4 4M4 10h10a5 5 0 0 1 0 10h-3',
   redo: 'm16 6 4 4-4 4M20 10H10a5 5 0 0 0 0 10h3',
 }
@@ -485,7 +628,13 @@ function start(form: WriteForm) {
     const { state } = view
     const { selection } = state
     const image = selection instanceof NodeSelection && selection.node.type === n.image ? selection : null
-    const now = image ? `image ${image.from}` : isInTable(state) ? 'table' : within(state, n.hidden_block!) ? `spoiler ${state.selection.$from.before(within(state, n.hidden_block!))}` : ''
+    const titled = (type: NodeType) => {
+      const block = current(state)
+      const depth = within(state, type)
+      return block?.node.type === type ? block.pos : depth ? selection.$from.before(depth) : -1
+    }
+    const [hidden, note] = [titled(n.hidden_block!), titled(n.note!)]
+    const now = image ? `image ${image.from}` : isInTable(state) ? 'table' : Math.max(hidden, note) >= 0 ? `title ${Math.max(hidden, note)}` : within(state, n.column!) ? 'columns' : ''
     if (now === shown && extra.childElementCount > 0 === !!now) return
     shown = now
     extra.hidden = !now
@@ -501,32 +650,47 @@ function start(form: WriteForm) {
     if (image) {
       const input = h('input', { type: 'text', maxlength: '200', placeholder: t('Describe the picture for those who can’t see it'), 'aria-label': t('Describe the picture for those who can’t see it') })
       input.value = image.node.attrs.alt ?? ''
-      input.addEventListener('input', () => {
-        const { tr } = view.state
-        tr.setNodeMarkup(image.from, undefined, { ...image.node.attrs, alt: input.value.replace(/[[\]\\]/g, '') })
-        view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, image.from)))
-      })
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return
         e.preventDefault()
         view.focus()
       })
-      extra.append(input)
+      const caption = h('input', { type: 'text', maxlength: '200', placeholder: t('Text below the picture'), 'aria-label': t('Text below the picture') })
+      caption.value = image.node.attrs.title ?? ''
+      for (const [field, name] of [[input, 'alt'], [caption, 'title']] as const) field.addEventListener('input', () => {
+        const { tr, doc } = view.state
+        tr.setNodeMarkup(image.from, undefined, { ...doc.nodeAt(image.from)!.attrs, [name]: field.value.replace(/[[\]\\]/g, '').trim() || null })
+        view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, image.from)))
+      })
+      caption.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return
+        e.preventDefault()
+        view.focus()
+      })
+      extra.append(input, caption)
       add('Remove picture', (s, d) => {
         d?.(s.tr.deleteSelection())
         return true
       })
-    } else if (now.startsWith('spoiler')) {
+    } else if (now.startsWith('title')) {
       const at = Number(now.split(' ')[1])
-      const input = h('input', { type: 'text', maxlength: '100', placeholder: t('What is hidden here? Everyone sees this.'), 'aria-label': t('What is hidden here? Everyone sees this.') })
+      const words = note > hidden ? t('Title of the note') : t('What is hidden here? Everyone sees this.')
+      const input = h('input', { type: 'text', maxlength: '100', placeholder: words, 'aria-label': words })
       input.value = state.doc.nodeAt(at)!.attrs.title
-      input.addEventListener('input', () => view.dispatch(view.state.tr.setNodeMarkup(at, undefined, { title: input.value.trim() })))
+      input.addEventListener('input', () => {
+        const chosen = view.state.selection instanceof NodeSelection
+        const tr = view.state.tr.setNodeMarkup(at, undefined, { title: input.value.trim() })
+        view.dispatch(chosen ? tr.setSelection(NodeSelection.create(tr.doc, tr.selection.from)) : tr)
+      })
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return
         e.preventDefault()
         view.focus()
       })
       extra.append(input)
+    } else if (now === 'columns') {
+      add('Add column', changeColumns(1))
+      add('Remove column', changeColumns(-1))
     } else if (now) {
       add('Add row', addRowAfter)
       add('Add column', addColumnAfter)
@@ -600,6 +764,112 @@ function start(form: WriteForm) {
     return true
   }
 
+  // Building with blocks, for forms that ask for it
+
+  const pick = (then: Command): Command => (state, dispatch, view) => then(state, dispatch, view) && (!dispatch || !view || pickImage(view.state))
+  const text = (type: NodeType, attrs: object | null = null) => () => type.create(attrs)
+  const blank = () => n.paragraph!.create()
+  const additions: Omit<Tool, 'at'>[] = [
+    { label: 'Text', face: line('text'), run: addBlock(blank) },
+    { label: 'Heading', face: () => h('b', {}, 'H'), run: addBlock(text(n.heading!, { level: 1 })) },
+    { label: 'Small heading', face: () => h('b', { class: 'small' }, 'h'), run: addBlock(text(n.heading!, { level: 2 })) },
+    ...(form.dataset.images ? [
+      { label: 'Image', face: line('image'), run: pick(addBlock(blank)) },
+      { label: 'Wide image', face: line('wide'), run: pick(addBlock(() => n.wide!.create(null, blank()))) },
+      { label: 'Images side by side', face: line('gallery'), run: pick(addBlock(() => n.gallery!.create(null, blank()))) },
+    ] : []),
+    { label: 'Columns', face: line('columns'), run: addBlock(() => n.columns!.create(null, [n.column!.create(null, blank()), n.column!.create(null, blank())])) },
+    { label: 'Note', face: line('box'), run: addBlock(() => n.note!.create(null, blank())) },
+    { label: 'Bulleted list', face: line('bullets'), run: addBlock(() => n.bullet_list!.create(null, n.list_item!.create(null, blank()))) },
+    { label: 'Quote', face: line('quote'), run: addBlock(() => n.blockquote!.create(null, blank())) },
+    { label: 'Table', face: line('table'), run: addBlock(newTable) },
+    { label: 'Code block', face: line('block'), run: addBlock(text(n.code_block!)) },
+    { label: 'Hidden text', face: line('hide'), run: addBlock(() => n.hidden_block!.create(null, blank())) },
+    { label: 'Line', face: line('line'), run: addBlock(text(n.horizontal_rule!)) },
+  ]
+  const adding = form.dataset.blocks ? menu('Add block', [icon('more'), h('span', {}, t('Add block'))], additions.map((x) => item(x, [h('span', { class: 'sign' }, x.face()), t(x.label)], 'menuitem'))) : null
+  /** Opens the menu from the text. Escape goes back there. */
+  const openAdding = () => {
+    if (opened?.button !== adding!.button) adding!.button.click()
+    shownIn(opened!.list)[0]?.focus()
+  }
+  adding?.holder.addEventListener('keydown', (e) => {
+    // Pressed twice it is what someone wanted to write.
+    if (!opened || (e.key !== 'Escape' && e.key !== '/')) return
+    e.preventDefault()
+    e.stopPropagation()
+    closeMenu()
+    view.focus()
+    if (e.key === '/') view.dispatch(view.state.tr.insertText('/'))
+  }, true)
+  const slash = (e: KeyboardEvent) => {
+    const { $from, empty: cursor } = view.state.selection
+    if (!adding || e.key !== '/' || !cursor || !empty($from.parent)) return false
+    openAdding()
+    return true
+  }
+  /** At the left of the block under the mouse: a button to add one below it, and a handle to drag it. */
+  let over: Found | null = null
+  const plus = h('button', { type: 'button', tabindex: '-1', title: t('Add block') }, icon('more'))
+  const grip = h('div', { draggable: 'true', title: t('Drag to move, or click to choose the block') }, icon('grip'))
+  const handle = h('div', { class: 'block-handle', 'aria-hidden': 'true', hidden: '' }, plus, grip)
+  if (adding) {
+    const way = (label: string, name: string, run: Command, keys = '') => {
+      const button = h('button', { type: 'button', title: t(label) + (keys && ` (${keys})`), 'aria-label': t(label) }, icon(name))
+      const tool = { label, face: line(name), run }
+      press(button, () => use(tool))
+      buttons.push({ tool, button })
+      return button
+    }
+    const keys = mac ? '⌥⇧' : 'Alt+Shift+'
+    box.classList.add('has-blocks')
+    box.append(h('div', { class: 'editor-bar block-bar', role: 'toolbar', 'aria-label': t('Blocks') }, adding.holder, h('div', {},
+      way('Move up', 'up', moveBlock(-1), `${keys}↑`), way('Move down', 'below', moveBlock(1), `${keys}↓`), way('Copy', 'copy', copyBlock),
+      way('Choose what is around it', 'box', chooseBox), way('Remove', 'remove', removeBlock))), handle)
+    adding.button.tabIndex = 0
+    place.addEventListener('mousemove', (e) => {
+      const at = view.posAtCoords({ left: e.clientX, top: e.clientY })
+      if (!at || e.buttons) return
+      const { doc } = view.state
+      const on = at.inside >= 0 ? doc.nodeAt(at.inside) : null
+      const found = on && boxTypes.includes(on.type) ? { pos: at.inside, node: on } : blockAt(doc, at.pos)
+      const dom = found && view.nodeDOM(found.pos)
+      if (!(dom instanceof HTMLElement)) return
+      const [edge, text] = [dom.getBoundingClientRect(), view.dom.getBoundingClientRect()]
+      // On the way to the handle it stays with the block it was at.
+      if (!handle.hidden && e.clientX < text.left + 52 && over && view.nodeDOM(over.pos) instanceof HTMLElement) {
+        const last = (view.nodeDOM(over.pos) as HTMLElement).getBoundingClientRect()
+        if (e.clientY >= last.top && e.clientY <= last.bottom) return
+      }
+      over = found
+      handle.hidden = false
+      handle.style.top = `${edge.top - box.getBoundingClientRect().top}px`
+    })
+    box.addEventListener('mouseleave', () => (handle.hidden = true))
+    const choose = () => {
+      const node = over && view.state.doc.nodeAt(over.pos)
+      if (!node || !NodeSelection.isSelectable(node)) return false
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, over!.pos)))
+      view.focus()
+      return true
+    }
+    press(plus, () => choose() && openAdding())
+    grip.addEventListener('click', choose)
+    grip.addEventListener('dragstart', (e) => {
+      if (!choose() || !e.dataTransfer) return e.preventDefault()
+      const slice = view.state.selection.content()
+      const { dom, text } = view.serializeForClipboard(slice)
+      e.dataTransfer.clearData()
+      e.dataTransfer.setData('text/html', dom.innerHTML)
+      e.dataTransfer.setData('text/plain', text)
+      e.dataTransfer.effectAllowed = 'copyMove'
+      const block = view.nodeDOM(over!.pos)
+      if (block instanceof HTMLElement) e.dataTransfer.setDragImage(block, 0, 0)
+      view.dragging = { slice, move: true }
+    })
+    grip.addEventListener('dragend', () => (view.dragging = null))
+  }
+
   // The editor
 
   const publish: Command = () => {
@@ -612,7 +882,8 @@ function start(form: WriteForm) {
       'Mod-b': toggleMark(m.strong!), 'Mod-i': toggleMark(m.em!), 'Mod-e': toggleMark(m.code!), 'Mod-k': openLink,
       'Mod-z': undo, 'Shift-Mod-z': redo, 'Mod-y': redo, 'Mod-Enter': publish,
       'Shift-Enter': addBreak, Backspace: plainFirst,
-      Enter: chainCommands(nextRow, leaveCode, splitListItem(n.list_item!)),
+      ...(form.dataset.blocks ? { 'Alt-Shift-ArrowUp': moveBlock(-1), 'Alt-Shift-ArrowDown': moveBlock(1) } : {}),
+      Enter: chainCommands(nextRow, leaveCode, leaveColumn, splitListItem(n.list_item!)),
       Tab: chainCommands(goToNextCell(1), sinkListItem(n.list_item!)), 'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(n.list_item!)),
     }),
     keymap({ ...baseKeymap, 'Mod-Enter': createParagraphNear }),
@@ -634,7 +905,7 @@ function start(form: WriteForm) {
       if (tr.docChanged) save()
       draw()
     },
-    handleKeyDown: (_view, e) => nameKeys(e),
+    handleKeyDown: (_view, e) => nameKeys(e) || slash(e),
     handleDOMEvents: { blur: () => void setTimeout(closeNames, 150) },
     // Pasted Markdown becomes what it means. An address on top of chosen words makes them a link.
     clipboardTextParser: (text, $context, plain) => (plain || $context.parent.type.spec.code ? new Slice(Fragment.from(text.split(/\n+/).filter(Boolean).map((line) => n.paragraph!.create(null, schema.text(line)))), 1, 1) : Slice.maxOpen(toDoc(text).content)),
