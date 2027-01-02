@@ -24,8 +24,8 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 18. **0.18 The most wanted** (done): following sections, tags and members, more protection against spam accounts, changing the email address and username, moving posts to another topic or a new one, and doing something with many topics or posts at once. Extensions can make sections of their own with members in them, which `phurmur-phlocks` needs.
 19. **0.19 Another front page** (done): the admin chooses what people see first, which can be the forum, a page of their own, or one that an extension designs. `phurmur-articles` offers a magazine, a blog and cards.
 20. **0.20 Pages by extensions that the admin can arrange** (done): front pages and other pages from extensions are made of blocks, and have a layout with sidebars on both sides. An extension can show topics in its own way, with the replies as comments. `phurmur-articles` uses both.
-    0.20.1 (done): **Admin → Search and AI**, where the admin says what the forum is about and who may use it, fuller data for search engines, and topics as plain text.
-21. **0.21 Writing with blocks** (next): notes, columns, galleries and wide pictures in the editor, which can be moved around.
+21. **0.21 Writing with blocks** (done): notes, columns, wide images, images side by side and text below images. An extension can give its writers tools to add, move and drag them in the visual editor, as `phurmur-articles` does. They are stored as Markdown, and work in every post.
+    0.21.1 (done): **Admin → Search and AI**, where the admin says what the forum is about and who may use it, fuller data for search engines, and topics as plain text.
 22. **1.0.0**: the extension API and theme format are fixed.
 
 As extensions in their own repositories, and not needed for 1.0.0: live chat, wiki posts, AI summaries and translation, calendar, media gallery. Clubs are being made as `phurmur-phlocks`.

@@ -30,6 +30,14 @@ test('the visual editor keeps what a post says', () => {
     ':::spoiler The end\nHe *dies*\n\n- one\n- two\n:::\nafter',
     '> :::spoiler\n> Hidden\n> :::\n\n- item\n\n  :::spoiler x\n  more\n  :::',
     '| a | b |\n| --- | --- |\n| \\|\\|secret\\|\\| | c |',
+    '::::note Remember\nBring *rope*\n\n- one\n- two\n::::\nafter',
+    `::::gallery\n![a](${upload})\n\n![b](${upload} "At \\"sea\\"")\n::::\n\n::::wide\n![c](${upload})\n::::`,
+    '::::columns\nLeft\n\n- x\n::::next\n## Right\n\ntext\n::::next\n::::\n\nend',
+    ':::::columns\n::::note\nin\n::::\n:::::next\n:::spoiler x\nhid\n:::\n:::::',
+    ':::spoiler\n::::note\nhidden\n::::\n:::\n\nshown',
+    '> ::::note\n> quoted\n> ::::\n\n- item\n\n  ::::note x\n  more\n  ::::',
+    '::::note\nwithout an end\n\n::::columns x\n\n:::::',
+    `![d](${upload} "Below the picture")\n\ntext ![e](${upload} "not shown") text`,
     `[report.pdf (1 MB)](/uploads/${'b'.repeat(32)}.file)`,
   ]
   for (const post of posts) {
@@ -43,7 +51,7 @@ test('text that looks like Markdown stays text', () => {
   const p = (text: string) => schema.node('paragraph', null, text ? [schema.text(text)] : [])
   for (const text of [
     '# no', '#', '- no', '+ no', '-', '1. no', '2) no', '> no', '* no', '**no**', '_no_', '`no`', '~~no~~', '[no](/x)', '![no](/x)', '---', '===', '```', '|a|b|', '&amp;', '&#35;', '<https://x.no>',
-    'a_b_c', '\\', 'C:\\new', '    spaces', 'x *', '@bo_ and _@bo_', 'a\\*b', '[x]: y', '[x]', ':--', '$5 < 6 > 4', '||no||', '|||no|||', 'a||no||b', ':::spoiler', ':::',
+    'a_b_c', '\\', 'C:\\new', '    spaces', 'x *', '@bo_ and _@bo_', 'a\\*b', '[x]: y', '[x]', ':--', '$5 < 6 > 4', '||no||', '|||no|||', 'a||no||b', ':::spoiler', ':::', '::::note', '::::', '::::next',
   ]) {
     const back = toDoc(toMarkdown(schema.node('doc', null, [p(text)])))
     assert.equal(back.childCount, 1, text)

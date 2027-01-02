@@ -612,7 +612,7 @@ export class ExtensionHost {
       }
       const { t } = translator(x.languages)
       return {
-        extension: x.manifest.id, layout: def.layout && `${x.manifest.id}:${def.layout}`, write: def.words?.write && t(def.words.write), publish: def.words?.publish && t(def.words.publish),
+        extension: x.manifest.id, blocks: !!def.blocks, layout: def.layout && `${x.manifest.id}:${def.layout}`, write: def.words?.write && t(def.words.write), publish: def.words?.publish && t(def.words.publish),
         /** Null when it has nothing to show, or fails. */
         render: async (page: TopicPage) => (await this.#each([{ x, run: async () => {
           const piece = await def.render(page)

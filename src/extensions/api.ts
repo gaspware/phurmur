@@ -187,6 +187,8 @@ export type ExtensionApi = {
     section: (id: string) => boolean
     render: (page: TopicPage) => Awaitable<Html>
     layout?: string
+    /** Gives those who write the first post tools to build it with blocks: columns, notes, wide images and more. */
+    blocks?: boolean
     /** What the buttons say instead of New topic and Post topic. */
     words?: { write?: string; publish?: string }
   }) => void

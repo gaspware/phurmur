@@ -410,6 +410,7 @@ export function designRoutes(app: App, web: Web) {
     return show(c, t('Themes'), (
       <>
         <p>{t('A theme sets the look and the layout. Changes you make stay with the theme you made them in, also when it is updated.')}</p>
+        <MarketLink c={c} kind="theme" forum={forum} list={list.map((x) => ({ ...x, name: x.theme.name }))} />
         <ul class="list">
           {list.map(({ theme, bundled, active, ...x }) => (
             <li>
@@ -428,7 +429,6 @@ export function designRoutes(app: App, web: Web) {
             </li>
           ))}
         </ul>
-        <MarketLink kind="theme" forum={forum} />
         <h2>{t('Install or update from a file')}</h2>
         <p>{t('A theme holds no program code, and the admin pages never use it, so you can always change back.')}</p>
         <FileForm action="/admin/themes/install" label={t('Zip file')} accept=".zip" button={t('Install')} />

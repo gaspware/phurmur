@@ -121,10 +121,12 @@ export function createWriting(web: Web) {
   }
 
   /** The form. Publishing is the first button, because Enter in the title presses that one. */
-  const WriteForm = ({ c, v, label, button, place, action, title, id, head }: {
+  const WriteForm = ({ c, v, label, button, place, action, title, id, head, blocks }: {
     c: C; v: Written; label: string; button: string; place: Place | null; action?: string; title?: boolean; id?: string
     /** Fields above the text. */
     head?: Child
+    /** Whether the visual editor has tools to build with blocks. */
+    blocks?: boolean
   }) => {
     const [images, files] = [c.var.who.can('image.upload'), c.var.who.can('file.upload') && forum.settings.all.fileTypes.length > 0]
     return (
@@ -139,7 +141,7 @@ export function createWriting(web: Web) {
         )}
         <form method="post" action={action} enctype="multipart/form-data" class="stack write" id={id}
           data-draft={place ? (place.topicId ? `topic=${place.topicId}` : `section=${place.sectionId}`) : undefined}
-          data-images={images ? 'yes' : undefined} data-files={files ? 'yes' : undefined}>
+          data-images={images ? 'yes' : undefined} data-files={files ? 'yes' : undefined} data-blocks={blocks ? 'yes' : undefined}>
           <Problem text={v.problem} />
           {v.notice && <p class="notice" role="status">{v.notice}</p>}
           {head}
@@ -198,7 +200,7 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, checkTags, ad
     <>
       <Crumbs {...crumbStart(section)} sections={[section]} />
       <h1>{forum.ext.topicPage(section.id)?.write ?? t('New topic')}</h1>
-      <WriteForm c={c} v={v} title label={t('Message')} button={forum.ext.topicPage(section.id)?.publish ?? t('Post topic')} place={{ sectionId: section.id }} />
+      <WriteForm c={c} v={v} title label={t('Message')} button={forum.ext.topicPage(section.id)?.publish ?? t('Post topic')} place={{ sectionId: section.id }} blocks={forum.ext.topicPage(section.id)?.blocks} />
     </>
   ), v.problem ? 400 : 200)
   app.get('/s/:slug/new', async (c) => {
@@ -238,7 +240,7 @@ export function writingRoutes(app: App, web: Web, { mayNot, check, checkTags, ad
       <Crumbs {...crumbStart(section)} sections={[section]} />
       <h1>{post.number === 1 ? t('Edit topic') : t('Edit reply')}</h1>
       <p class="meta"><a href={q.postPath(topic, post.number)}>{t('Back to the topic')}</a></p>
-      <WriteForm c={c} v={v} title={post.number === 1} label={t('Message')} button={t('Save')} place={null} />
+      <WriteForm c={c} v={v} title={post.number === 1} label={t('Message')} button={t('Save')} place={null} blocks={post.number === 1 && forum.ext.topicPage(section.id)?.blocks} />
     </>
   ), v.problem ? 400 : 200)
   app.get(`/posts/:id${ID}/edit`, async (c) => {

@@ -155,7 +155,7 @@ It is at `/`, and `/?page=2` and the like reach it as `query`. Visitors see it t
 
 Never change the `id`, because what the admin made is kept under it.
 
-`phurmur.topicPage({ section, render, layout, words })` shows topics in your own way: the first post as you design it, and the replies as comments below. `section(id)` says for which sections. `render({ topic, section, post, body, tags, tools, member, admin, can })` returns the whole first post with its title in an `<h1>`. `body` is the finished text, `tags` the tags of the topic, and `tools` what other extensions show below a post and the buttons to edit, save and so on, so always include it. Return nothing, or fail, and the topic looks as usual. `words: { write, publish }` is what the buttons say instead of *New topic* and *Post topic*. Phurmur adds the way back to the section, the tools for moderators and the comments itself.
+`phurmur.topicPage({ section, render, layout, words, blocks })` shows topics in your own way: the first post as you design it, and the replies as comments below. `section(id)` says for which sections. `render({ topic, section, post, body, tags, tools, member, admin, can })` returns the whole first post with its title in an `<h1>`. `body` is the finished text, which needs an element with the class `body` around it to look right, `tags` the tags of the topic, and `tools` what other extensions show below a post and the buttons to edit, save and so on, so always include it. Return nothing, or fail, and the topic looks as usual. `words: { write, publish }` is what the buttons say instead of *New topic* and *Post topic*. With `blocks: true` the visual editor gets tools to build the first post with blocks. They become `div`s with the classes `md-note`, `md-gallery`, `md-wide` and `md-columns`, which you can style: an `md-wide` is meant to be wider than the text. Phurmur adds the way back to the section, the tools for moderators and the comments itself.
 
 `phurmur.answer(async (topic) => postId)` says which reply answers a topic, when your extension knows. Search engines then get the topic as a question with its answer. Return nothing when there is none.
 
@@ -230,3 +230,31 @@ Phurmur's own tables can change between versions. Use the API where it has what 
 - `phurmur.id` and `phurmur.version`
 
 An error in one of your functions is logged and that part is skipped. If the main function fails, the whole extension stays off and the admin sees why.
+
+## What a post can be built with
+
+Anyone can write these in any post, as Markdown. The tools for them in the visual editor show where an extension asks for it with `blocks` in `phurmur.topicPage`.
+
+```
+::::note A title
+A note that stands out.
+::::
+
+::::columns
+Left
+::::next
+Right
+::::
+
+::::wide
+![What it shows](/uploads/….png "Text below the image")
+::::
+
+::::gallery
+![One](/uploads/….png)
+
+![Two](/uploads/….png)
+::::
+```
+
+Each starts and ends with the same number of colons, four or more. One inside another has fewer than the one around it. `:::spoiler` always has three.

@@ -86,7 +86,7 @@ Only the layout editor and the previews need JavaScript. Where it is on, it also
 
 ## Members
 
-- Write with Markdown, quotes, @mentions, images, other files, hidden text, a preview and drafts. A link with a line to itself shows what is behind it, and videos from YouTube and Vimeo play in the topic. Edit or delete your own posts.
+- Write with Markdown, quotes, @mentions, images, other files, hidden text, notes, columns, rows of images, a preview and drafts. A link with a line to itself shows what is behind it, and videos from YouTube and Vimeo play in the topic. Edit or delete your own posts.
 - Follow topics, sections, tags and members, and get notifications in the forum and, once email is set up, by email. **Account → What you follow** lists them. Each message has a link that stops them.
 - New replies, messages and notifications appear without loading the page again.
 - Under **Account** members can turn on notifications for a phone or computer, also while the forum is closed. This needs HTTPS. On an iPhone the forum has to be on the home screen first.

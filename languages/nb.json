@@ -1303,5 +1303,21 @@
   "every public page": "alle offentlige sider",
   "an overview for AI services. Every public topic is also there as plain text, with .md after its address.": "en oversikt for KI-tjenester. Alle offentlige emner finnes også som ren tekst, med .md etter adressen.",
   "Use at most {n} characters to say what the forum is about.": "Bruk høyst {n} tegn for å si hva forumet handler om.",
-  "That doesn’t look like a code from a search engine. Copy the whole tag.": "Det ser ikke ut som en kode fra en søkemotor. Kopier hele taggen."
+  "That doesn’t look like a code from a search engine. Copy the whole tag.": "Det ser ikke ut som en kode fra en søkemotor. Kopier hele taggen.",
+  "Blocks": "Blokker",
+  "Wide image": "Bredt bilde",
+  "Images side by side": "Bilder ved siden av hverandre",
+  "Note": "Merknad",
+  "Line": "Linje",
+  "Copy": "Kopier",
+  "Choose what is around it": "Velg det som er rundt",
+  "Drag to move, or click to choose the block": "Dra for å flytte, eller klikk for å velge blokken",
+  "Text below the picture": "Tekst under bildet",
+  "Title of the note": "Tittel på merknaden",
+  "Nothing here came from the marketplace, so there was nothing to look for.": "Ingenting her kom fra markedsplassen, så det var ingenting å se etter.",
+  "{n} update is ready to install.": "{n} oppdatering er klar til å installeres.",
+  "{n} updates are ready to install.": "{n} oppdateringer er klare til å installeres.",
+  "You have the newest version of everything that came from the marketplace.": "Du har den nyeste versjonen av alt som kom fra markedsplassen.",
+  "Not looked for, because they came from somewhere else: {names}. Find them in the marketplace to get updates.": "Ikke sett etter, fordi de kom fra et annet sted: {names}. Finn dem på markedsplassen for å få oppdateringer.",
+  "Last checked": "Sist sjekket"
 }

@@ -507,6 +507,43 @@ main .b-announcement p { padding: .7rem 1rem; border-radius: var(--ph-radius); b
 main .b-announcement.v-style-accent p { background: var(--ph-accent); color: var(--ph-on-accent); }
 main .b-announcement.v-style-accent a { color: inherit; }
 
+/* What a post can be built with, and how the visual editor does it */
+.body figure { margin: 1em 0; }
+.body figure img { display: block; }
+.body figcaption, .ProseMirror .caption { margin-top: .4rem; font-size: .9rem; line-height: 1.45; color: var(--ph-quiet); }
+.ProseMirror .captioned { display: block; }
+.body .md-wide > * { margin-block: 0; }
+.ProseMirror .captioned > * { display: block; }
+.md-note, .md-gallery, .md-wide, .md-columns { margin-block: 1.2em; }
+.md-note { padding: .8rem 1.1rem; background: color-mix(in srgb, var(--ph-accent) 8%, var(--ph-panel)); border-left: 3px solid var(--ph-accent); border-radius: var(--small-radius); }
+.body .md-note > .md-title, .ProseMirror .md-note[data-title]::before { content: attr(data-title); display: block; margin: 0 0 .35rem; font-weight: 700; }
+.body .md-note > :first-child, .body .md-title + * { margin-top: 0; }
+.body :is(.md-note, .md-columns > *) > :last-child { margin-bottom: 0; }
+.md-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem 1.8rem; }
+.md-columns > * { min-width: 0; }
+.body .md-columns > * > :first-child { margin-top: 0; }
+.md-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .8rem; align-items: start; }
+.body .md-gallery > * { margin: 0; min-width: 0; }
+.body .md-gallery img:not(.ProseMirror-separator) { display: block; width: 100%; max-height: none; aspect-ratio: 4 / 3; object-fit: cover; }
+.body .md-gallery > p:not(.ProseMirror *) { display: contents; }
+.body .md-gallery > p > br:not(.ProseMirror *) { display: none; }
+.body .md-wide img:not(.ProseMirror-separator) { display: block; width: 100%; max-height: none; }
+.ProseMirror :is(.md-gallery, .md-wide, .md-columns > *) { padding: .5rem; outline: 1px dashed var(--ph-line); border-radius: var(--small-radius); }
+.ProseMirror :is(.md-note, .md-gallery, .md-wide, .md-columns).ProseMirror-selectednode { outline: 2px solid var(--ph-link); }
+.block-bar.editor-bar { position: sticky; top: auto; bottom: 0; border: 0; border-top: 1px solid var(--ph-line); border-radius: 0; }
+.write .block-bar .holder > button .svg:first-child { display: block; }
+.write .block-bar .holder > button { padding-right: .8rem; font-weight: 600; }
+.block-bar .editor-menu { top: auto; bottom: calc(100% + .35rem); grid-template-columns: 1fr 1fr; max-height: min(26rem, 60vh); overflow: auto; }
+.editor-menu .sign .small { font-size: .85em; }
+.block-handle { position: absolute; left: .3rem; z-index: 2; display: flex; align-items: center; }
+.block-handle[hidden] { display: none; }
+.write .editor-box .block-handle > * { display: grid; place-items: center; width: 1.5rem; min-width: 0; height: 1.8rem; margin: 0; padding: 0; color: var(--ph-quiet); background: none; border: 0; border-radius: .3rem; cursor: pointer; }
+.write .editor-box .block-handle > [draggable] { cursor: grab; }
+.write .editor-box .block-handle > :hover { background: var(--tint); color: var(--ph-text); filter: none; }
+.block-handle .svg { width: 1.1rem; height: 1.1rem; }
+@media (hover: none), (max-width: 48rem) { .block-handle { display: none; } }
+@media (hover: hover) and (min-width: 48.01rem) { .has-blocks .ProseMirror { padding-left: 3.8rem; } }
+
 /* Only in the preview of the layout editor */
 .block-note { padding: .6rem .8rem; border: 1px dashed var(--ph-quiet); color: var(--ph-quiet); font-size: .9rem; }
 [data-block] { cursor: pointer; }
@@ -523,6 +560,7 @@ main .b-announcement.v-style-accent a { color: inherit; }
 
 /* A topic that an extension shows in its own way, with the replies as comments. */
 .designed { margin-bottom: 2.5rem; }
+.designed .body { max-width: none; padding: 0; }
 .designed > footer { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
 .designed > footer { justify-content: space-between; }
 .comments { border-top: 1px solid var(--ph-line); padding-top: 1.5rem; margin-bottom: .6rem; }
