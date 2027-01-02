@@ -34,4 +34,4 @@ Phurmur installs extensions and themes from one marketplace, whose address is se
 
 Nothing is installed unless the checksum fits, the zip holds the listed `id` and `version`, and it passes the same checks as an uploaded file. A new extension starts turned off, and the admin sees what it asks for. An update that asks for more waits for a new yes.
 
-Once a day Phurmur asks for each package that came from the marketplace. It sends the package's `id`, and nothing about the forum or its members.
+Once a day, and when an admin presses **Check for updates**, Phurmur asks for each package that came from the marketplace. It sends the package's `id`, and nothing about the forum or its members.

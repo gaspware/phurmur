@@ -664,6 +664,7 @@ export function adminRoutes(app: App, web: Web) {
     return show(c, t('Extensions'), (
       <>
         {forum.config.safeMode && <Notice text={t('Phurmur runs in safe mode, so all extensions are off.')} />}
+        <MarketLink c={c} kind="extension" forum={forum} list={list.map((x) => ({ ...x, name: x.manifest.name }))} />
         <ul class="list">
           {list.map((x) => (
             <li>
@@ -677,7 +678,6 @@ export function adminRoutes(app: App, web: Web) {
             </li>
           ))}
         </ul>
-        <MarketLink kind="extension" forum={forum} />
         <h2>{t('Install or update from a file')}</h2>
         <p>{t('An extension runs with full access to the forum. Only install ones from people you trust.')}</p>
         <form method="post" action="/admin/extensions/install" enctype="multipart/form-data" class="stack">

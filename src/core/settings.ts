@@ -59,6 +59,8 @@ export type Settings = {
   /** Looks for new versions of Phurmur every day. */
   checkVersion: boolean
   newVersion: Release | null
+  /** When the marketplace was last asked for updates. Empty is never. */
+  lastLooked: string
   /** The version that ran last, for the name of the backup before an upgrade. */
   lastVersion: string
   /** False until the admin has been through the setup guide. */
@@ -83,7 +85,7 @@ const defaults: Settings = {
   smtpHost: '', smtpPort: 587, smtpUser: '', smtpPassword: '', mailFrom: '',
   inHost: '', inPort: 995, inUser: '', inPassword: '', inAddress: '', pushKeys: '', icon: '',
   oidcIssuer: '', oidcClientId: '', oidcClientSecret: '', oidcLabel: '', oidcOnly: false, staffTwoStep: false,
-  dailyBackup: true, checkVersion: true, newVersion: null, lastVersion: '', guideDone: true,
+  dailyBackup: true, checkVersion: true, newVersion: null, lastLooked: '', lastVersion: '', guideDone: true,
   linkPreviews: true, fileMb: 10,
   fileTypes: ['pdf', 'txt', 'log', 'md', 'csv', 'json', 'xml', 'yml', 'yaml', 'diff', 'patch', 'zip', 'gz', '7z', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'mp3', 'ogg', 'mp4', 'webm'],
   marketplace: 'https://marketplace.gaspware.dev',

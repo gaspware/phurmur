@@ -216,6 +216,8 @@ test('texts made to keep the forum busy', () => {
   quick('comments before a picture', () => assert.equal(kindOf(Buffer.from('<!---->'.repeat(280))), null))
   quick('spoiler title', () => renderMarkdown(`:::spoiler ${' '.repeat(19_000)}\u2028`))
   quick('spoilers without an end', () => withoutSpoilers('||a '.repeat(5000), ''))
+  for (const piece of ['::::note\n', '::::columns\n', '::::next\n', ':::spoiler\n::::wide\n', ':::::::::']) quick(`box ${piece}`, () => renderMarkdown(piece.repeat(50_000 / piece.length)))
+  quick('a box of parts', () => renderMarkdown(`::::columns\n${'::::next\n'.repeat(5000)}`))
   for (const piece of ['<', '<style ', '<br ', '<blockquote>']) quick(`email ${piece}`, () => plain(piece.repeat(2_000_000 / piece.length)))
   assert.equal(plain('<head><title>x</title></head><p>Hi &amp; bye</p><STYLE>a</STYLE><blockquote>q<blockquote>r</blockquote></blockquote>z'), 'Hi & bye\n\nz')
   assert.equal(kindOf(Buffer.from('<?xml version="1.0"?>\n<!-- a --> <!-- b -->\n<svg xmlns="x">')), 'svg')

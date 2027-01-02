@@ -119,7 +119,7 @@ for (const form of document.querySelectorAll('form.write')) {
       let chosen = ''
       link.addEventListener('mousedown', () => {
         const words = getSelection()
-        const text = link.closest('.post').querySelector('.body')
+        const text = link.closest('.post, .designed').querySelector('.body')
         chosen = text.contains(words.anchorNode) && text.contains(words.focusNode) ? words.toString().trim() : ''
       })
       link.addEventListener('click', async (e) => {
@@ -147,6 +147,7 @@ for (const form of document.querySelectorAll('form.write')) {
   for (const name of ['image', 'file']) {
     const input = form.elements[name]
     if (!input) continue
+    input.multiple = true
     input.addEventListener('change', async () => {
       await add([...input.files])
       input.value = ''
