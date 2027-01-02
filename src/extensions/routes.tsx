@@ -25,9 +25,15 @@ export function extensionRoutes(app: App, web: Web) {
     if ('redirect' in result) return c.redirect(result.redirect, 303)
     if ('json' in result) return c.json(result.json as object, (result.status ?? 200) as 200)
     if (result.menu === 'admin') return c.var.who.isAdmin ? show(c, result.title, result.body, undefined, (result.status ?? 200) as 200) : web.notFound(c)
-    return web.page(c, result.title, <>{result.menu === 'moderation' && <nav class="crumbs" aria-label={t('Where you are')}><a href="/moderation">{t('Moderation')}</a></nav>}<h1>{result.title}</h1>{result.body}</>, (result.status ?? 200) as 200, { page: null, of: result.layout && `${id}:${result.layout}` })
+    return web.page(c, result.title, <>{result.menu === 'moderation' && <nav class="crumbs" aria-label={t('Where you are')}><a href="/moderation">{t('Moderation')}</a></nav>}<h1>{result.title}</h1>{result.body}</>, (result.status ?? 200) as 200, {
+      page: null, of: result.layout && `${id}:${result.layout}`,
+      meta: result.menu || !result.meta ? undefined : { description: result.meta.description, image: localOnly(result.meta.image), path: localOnly(result.meta.path) ?? c.req.path },
+    })
   })
 }
+
+/** An address on this forum, because the origin is put before it. */
+const localOnly = (path: string | null | undefined) => (path && /^\/(?!\/)/.test(path) ? path : undefined)
 
 function decode(part: string): string {
   try {

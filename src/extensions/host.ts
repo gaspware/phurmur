@@ -46,6 +46,7 @@ type Loaded = {
   home?: { label: string; path: string }
   frontPages: Parameters<ExtensionApi['frontPage']>[0][]
   layouts: (Omit<Parameters<ExtensionApi['layout']>[0], 'blocks'> & { blocks: Layout })[]
+  answers: Parameters<ExtensionApi['answer']>[0][]
   topicPages: Parameters<ExtensionApi['topicPage']>[0][]
   jobs: Map<string, (data: any) => unknown>
   schedules: { name: string; minutes: number; run: () => unknown }[]
@@ -271,7 +272,7 @@ export class ExtensionHost {
     }
     const x: Loaded = {
       manifest, dir, assets: `/x-assets/${row.id}/${row.folder?.split('/')[1] ?? manifest.version}/`, sql: partial.sql,
-      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], links: [], frontPages: [], layouts: [], topicPages: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
+      events: [], slots: [], blocks: [], postHtml: [], checks: [], memberData: [], permissions: [], routes: [], links: [], frontPages: [], layouts: [], answers: [], topicPages: [], jobs: new Map(), schedules: [], stop: [], languages: readLanguages(join(dir, 'languages')),
     }
     partial.x = x
     const module = (await import(pathToFileURL(join(dir, manifest.entry)).href)) as { default?: Setup }
@@ -355,6 +356,7 @@ export class ExtensionHost {
         need('pages')
         x.topicPages.push(def)
       },
+      answer: (find) => void x.answers.push(find),
       link: (def) => {
         need('pages')
         x.links.push(def)
@@ -591,6 +593,12 @@ export class ExtensionHost {
         },
       }] as const
     })))
+  }
+
+  /** The id of the post that answers a topic, when an extension knows. */
+  async answerTo(topic: q.Topic): Promise<string | null> {
+    const found = await this.#each(this.#loaded.flatMap((x) => x.answers.map((find) => ({ x, run: async () => (await find(topic)) ?? null }))))
+    return found.find((id) => !!id) ?? null
   }
 
   /** The extension that shows the topics of this section in its own way. */

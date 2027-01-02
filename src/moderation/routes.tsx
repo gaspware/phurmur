@@ -66,6 +66,8 @@ export function moderationRoutes(app: App, web: Web) {
   }
   const show = async (c: C, { topic, post }: NonNullable<Awaited<ReturnType<typeof visiblePost>>>, action: 'show' | 'hide') => {
     const first = await m.setState(sql, c.var.who.user!.id, topic, post, action === 'show' ? 'shown' : 'hidden')
+    // So they look again and find it gone.
+    if (action === 'hide') forum.engines.changed(topic)
     // Extensions hear about it now, as if it had just been written.
     const now = first && (await visiblePost(forum, c, post.id))
     if (!now) return

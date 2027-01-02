@@ -3,6 +3,7 @@ import { setMainLanguage } from './i18n.ts'
 import type { Question } from '../members/spam.ts'
 import type { Release } from './updates.ts'
 import type { Vault } from './crypto.ts'
+import type { AiChoice } from '../forum/engines.ts'
 
 export type Link = { label: string; url: string }
 export type Settings = {
@@ -74,6 +75,19 @@ export type Settings = {
   fileMb: number
   /** Members who moderate or run the forum must have a second step when they sign in with a password. */
   staffTwoStep: boolean
+  /** What the forum is about, for search engines and shared links. */
+  description: string
+  /** An uploaded image for links to pages that have none of their own. */
+  shareImage: string
+  /** False asks search engines to leave the forum out. */
+  searchable: boolean
+  ai: AiChoice
+  /** Tells search engines about new topics through indexnow.org. The key is public: a file with it shows that the forum is ours. */
+  indexNow: boolean
+  indexNowKey: string
+  /** Codes that show Google and Bing who runs the forum. */
+  verifyGoogle: string
+  verifyBing: string
   /** Turns off passwords here, so the outside service is the only way in. */
   oidcOnly: boolean
 }
@@ -88,6 +102,7 @@ const defaults: Settings = {
   dailyBackup: true, checkVersion: true, newVersion: null, lastLooked: '', lastVersion: '', guideDone: true,
   linkPreviews: true, fileMb: 10,
   fileTypes: ['pdf', 'txt', 'log', 'md', 'csv', 'json', 'xml', 'yml', 'yaml', 'diff', 'patch', 'zip', 'gz', '7z', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'mp3', 'ogg', 'mp4', 'webm'],
+  description: '', shareImage: '', searchable: true, ai: 'all', indexNow: false, indexNowKey: '', verifyGoogle: '', verifyBing: '',
   marketplace: 'https://marketplace.gaspware.dev',
 }
 const secret: (keyof Settings)[] = ['smtpPassword', 'oidcClientSecret', 'inPassword', 'pushKeys']

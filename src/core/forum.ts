@@ -5,6 +5,7 @@ import type { Config } from '../config.ts'
 import { connect, type Db, type Sql } from '../db/client.ts'
 import { migrate, needsUpdate } from '../db/migrate.ts'
 import { ExtensionHost } from '../extensions/host.ts'
+import { Engines } from '../forum/engines.ts'
 import { Previews } from '../forum/previews.ts'
 import * as q from '../forum/queries.ts'
 import { cleanTags } from '../forum/tags.ts'
@@ -47,6 +48,7 @@ export class Forum {
   readonly mailIn: MailIn
   readonly spam: Spam
   readonly previews: Previews
+  readonly engines: Engines
   readonly themes: Themes
   readonly blocks: BlockTypes
   readonly marketplace: Marketplace
@@ -67,6 +69,7 @@ export class Forum {
     this.mailIn = new MailIn(this)
     this.spam = new Spam(this)
     this.previews = new Previews(this)
+    this.engines = new Engines(this)
     this.themes = new Themes(this)
     this.blocks = new BlockTypes(this)
     this.marketplace = new Marketplace(this)
@@ -90,6 +93,7 @@ export class Forum {
     { name: 'summaries', minutes: 60, run: () => sendSummaries(this) },
     { name: 'levels', minutes: 60, run: () => levelsJob(this) },
     { name: 'statistics', minutes: 10, run: () => this.stats.save() },
+    ...(this.engines.on ? [{ name: 'index-now', minutes: 10, run: () => this.engines.tell() }] : []),
     ...(mailInReady(this.settings.all) ? [{ name: 'mail-in', minutes: 1, run: () => this.mailIn.check() }] : []),
     ...(this.settings.all.checkVersion ? [{ name: 'version', minutes: 24 * 60, run: () => this.updates.check() }] : []),
     ...(this.settings.all.dailyBackup ? [{ name: 'backup', minutes: 24 * 60, run: () => this.dailyBackup() }] : []), ...this.ext.schedules()]
@@ -178,6 +182,7 @@ export class Forum {
   async announce(topic: q.Topic, post: q.Post) {
     if (topic.state !== 'shown' || post.state !== 'shown') return
     this.live.topic(topic.id)
+    this.engines.changed(topic)
     this.ext.emit(post.number === 1 ? 'topic.created' : 'reply.created', { topic, post })
     // Nothing that goes wrong here may look as if the post wasn't saved.
     await this.notices.written(topic, post).catch((err) => this.report('notifications', err))
@@ -202,6 +207,7 @@ export class Forum {
     if (!(await q.editPost(this.sql, editorId, old, next))) return
     const [topic, post] = [await q.findTopic(this.sql, old.topicId), await q.findPost(this.sql, old.id)]
     if (!topic || !post || topic.state !== 'shown' || post.state !== 'shown') return
+    this.engines.changed(topic)
     this.ext.emit('post.edited', { topic, post })
     await this.notices.written(topic, post, old.body).catch((err) => this.report('notifications', err))
     await this.previews.want(post.body).catch((err) => this.report('link previews', err))

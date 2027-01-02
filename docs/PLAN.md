@@ -25,6 +25,7 @@ Phurmur is a self-hosted community platform in the class of XenForo, Flarum and 
 19. **0.19 Another front page** (done): the admin chooses what people see first, which can be the forum, a page of their own, or one that an extension designs. `phurmur-articles` offers a magazine, a blog and cards.
 20. **0.20 Pages by extensions that the admin can arrange** (done): front pages and other pages from extensions are made of blocks, and have a layout with sidebars on both sides. An extension can show topics in its own way, with the replies as comments. `phurmur-articles` uses both.
 21. **0.21 Writing with blocks** (done): notes, columns, wide images, images side by side and text below images. An extension can give its writers tools to add, move and drag them in the visual editor, as `phurmur-articles` does. They are stored as Markdown, and work in every post.
+    0.21.1 (done): **Admin → Search and AI**, where the admin says what the forum is about and who may use it, fuller data for search engines, and topics as plain text.
 22. **1.0.0**: the extension API and theme format are fixed.
 
 As extensions in their own repositories, and not needed for 1.0.0: live chat, wiki posts, AI summaries and translation, calendar, media gallery. Clubs are being made as `phurmur-phlocks`.
@@ -59,6 +60,9 @@ Later: paid extensions, import from other forum software.
 - **Tags count only what the reader can see**, so the name of a tag used in a hidden section doesn't show.
 - **Ignoring is private and partial.** Topics leave the lists and posts are folded, but both can be opened, or a conversation would make no sense. Moderators can't be ignored, and see everything in the sections they moderate.
 - **Sitemap, feeds and data for search engines hold what visitors see**, whoever asks.
+- **AI services are asked, not stopped.** `robots.txt` names those that say they follow it, apart for answering and for learning, because a forum may want to be quoted without being learned from. Everything is allowed until the admin chooses otherwise. Google says it ignores `llms.txt`; it is there for programs that do read it, and costs nothing.
+- **A topic is given as a question with an answer only when someone marked one**, because search engines want that for real questions and discussions as discussions.
+- **Profiles of members who wrote nothing, and tags with one topic, stay out of search engines**, so spam accounts gain nothing and the pages that are found have something on them.
 - **Private messages are private, also from admins.** No page shows them to anyone outside the conversation. A member can report one message, and moderators then see only that one. They aren't encrypted, so whoever runs the server can read the database. Files and images in them have an address nobody can guess, but someone who gets that address can open it.
 - **Emails about a private message don't say what is in it**, only who wrote.
 - **Nobody is added to a conversation later**, because that would show them what was said before. A new conversation does it instead.

@@ -138,8 +138,8 @@ export const countTagged = async (db: Db, tagId: string, sections: string[], rea
 const MAP_PART = 20_000
 export const mapParts = async (db: Db, sections: string[]) => (await db<{ part: string }[]>`
   SELECT DISTINCT id / ${MAP_PART} AS part FROM topics WHERE state = 'shown' AND section_id = ANY (${sections}::bigint[]) ORDER BY part`).map((x) => x.part)
-export const mapTopics = (db: Db, sections: string[], part: number) => db<{ id: string; title: string; lastPostAt: Date }[]>`
-  SELECT id, title, last_post_at AS "lastPostAt" FROM topics
+export const mapTopics = (db: Db, sections: string[], part: number) => db<{ id: string; title: string; changedAt: Date }[]>`
+  SELECT id, title, greatest(last_post_at, (SELECT edited_at FROM posts WHERE topic_id = topics.id AND number = 1)) AS "changedAt" FROM topics
   WHERE state = 'shown' AND section_id = ANY (${sections}::bigint[]) AND id >= ${part * MAP_PART} AND id < ${(part + 1) * MAP_PART} ORDER BY id`
 
 /** Topics and posts in each section. */

@@ -14,7 +14,8 @@ export type View = { page: PageKind | 'own' | null; topic?: Topic | null; sectio
   /** The address of a feed with what this page lists. */
   feed?: string
   /** What search engines and the previews other sites make of a link get to know about the page. */
-  meta?: { /** The one address of the page, without the origin. */ path: string; description?: string; image?: string | null; article?: boolean; /** As JSON-LD. */ data?: object } }
+  meta?: { /** The one address of the page, without the origin. */ path: string; description?: string; image?: string | null; article?: boolean; /** As JSON-LD, one script for each. */ data?: object[]
+    /** True for pages with too little on them to find. */ unlisted?: boolean; /** The address of the same as plain text. */ text?: string } }
 
 /** Shows the blocks of one area. A block that fails is logged and left out. */
 export async function renderArea(web: Web, c: C, view: View, layout: Layout, area: string): Promise<Child[]> {

@@ -5,6 +5,7 @@ import { groupName } from '../core/permissions.ts'
 import { mailReady } from '../core/mail.ts'
 import { MAX_AVATAR } from '../core/uploads.ts'
 import { listIgnored, mayBeIgnored, setIgnored } from './ignores.ts'
+import { openSections } from '../forum/engines.ts'
 import { findTopics, listSections, topicPath } from '../forum/queries.ts'
 import { WatchButton, watches } from '../forum/watching.tsx'
 import type { App, C, Web } from '../web/context.tsx'
@@ -581,6 +582,11 @@ export function memberRoutes(app: App, web: Web) {
     const ignored = !!user && (await listIgnored(sql, user.id)).some((x) => x.id === member.id)
     const mayIgnore = ignored || (!!user && user.id !== member.id && (await mayBeIgnored(forum, member.id)))
     const [extra] = await forum.ext.slot('profile', [member], web.slotContext(c))
+    const { origin } = forum.config
+    const path = `/u/${encodeURIComponent(member.username)}`
+    const open = openSections(forum)
+    const [wrote] = await sql<{ any: boolean }[]>`SELECT EXISTS (SELECT 1 FROM posts p JOIN topics t ON t.id = p.topic_id
+      WHERE p.author_id = ${member.id} AND p.state = 'shown' AND t.state = 'shown' AND t.section_id = ANY (${open}::bigint[])) AS any`
     return web.page(c, member.username, (
       <>
         <h1 class="row"><Avatar name={member.username} src={member.avatar} /> {member.username}</h1>
@@ -605,6 +611,9 @@ export function memberRoutes(app: App, web: Web) {
         {topics.length ? <ul>{topics.map((x) => <li><a href={topicPath(x)}>{x.title}</a></li>)}</ul> : <p>{t('None yet.')}</p>}
         <p><a href={`/search?order=newest&author=${encodeURIComponent(member.username)}`}>{t('Everything they wrote')}</a></p>
       </>
-    ), 200, { page: 'profile' })
+    ), 200, { page: 'profile', meta: {
+      path, unlisted: !wrote!.any, image: member.avatar, description: t('What {name} wrote at {forum}', { name: member.username, forum: forum.settings.all.name }),
+      data: user ? undefined : [{ '@type': 'ProfilePage', dateCreated: member.createdAt, mainEntity: { '@type': 'Person', name: member.username, url: origin + path, ...(member.avatar ? { image: origin + member.avatar } : {}) } }],
+    } })
   })
 }

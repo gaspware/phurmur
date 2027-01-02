@@ -104,7 +104,8 @@
     "frontPage": 1,
     "layout": 1,
     "topicPage": 1,
-    "raw": 1
+    "raw": 1,
+    "answer": 1
   },
   "themes": {
     "area site.top": 1,

@@ -59,6 +59,17 @@ export const Field = ({ name, label, help, value, rows, type = 'text', ...rest }
     </>
   )
 }
+export const Select = ({ name, label, value, options, help }: { name: string; label: string; value: string; options: [string, string][]; help?: string }) => (
+  <>
+    <label for={name}>{label}</label>
+    <select id={name} name={name} aria-describedby={help ? `${name}-help` : undefined}>
+      {options.map(([v, text]) => <option value={v} selected={v === value}>{text}</option>)}
+    </select>
+    {help && <p id={`${name}-help`} class="meta">{help}</p>}
+  </>
+)
+/** The title of a page, so that the ones after the first have another. */
+export const onPage = (title: string, page: number) => (page > 1 ? t('{title}, page {n}', { title, n: page }) : title)
 export const Check = ({ name, label, checked }: { name: string; label: string; checked: boolean }) => (
   <label class="check"><input type="checkbox" name={name} value="yes" checked={checked} /> {label}</label>
 )
