@@ -17,6 +17,8 @@ export default async function (phurmur) {
     return row
   }
 
+  phurmur.answer(async (topic) => isOn(topic) && (await answerOf(topic.id))?.postId)
+
   phurmur.slot('topic.header', {
     render: async (topic) => {
       const answer = await answerOf(topic.id)

@@ -4,7 +4,7 @@ import { everyBlock } from '../blocks/layout.ts'
 import { t, tn } from '../core/i18n.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
-import { Author, Avatar, Pager, Time } from '../web/parts.tsx'
+import { Author, Avatar, onPage, Pager, Time } from '../web/parts.tsx'
 import { excerpt, firstImage } from '../core/markdown.ts'
 import { titlesOf } from '../members/levels.ts'
 import { listIgnored } from '../members/ignores.ts'
@@ -12,6 +12,7 @@ import { forumPath, frontRoutes } from './front.tsx'
 import { findPage } from './pages.ts'
 import { type Found, mayReply, readerOf, visiblePost, visibleSection, visibleSections, visibleTopic } from './access.ts'
 import { Pick, PickPosts, PickTopics, postTools, StateTag, TopicTools } from '../moderation/parts.tsx'
+import { openSections, readByAi, topicText } from './engines.ts'
 import { dropDraft } from './drafts.ts'
 import { Crumbs, listStyles, SectionIcon, sectionList, Tags, topicList } from './parts.tsx'
 import { savedOf, setSaved } from './saved.ts'
@@ -56,7 +57,7 @@ export function forumRoutes(app: App, web: Web) {
   app.get('/sections', async (c) => {
     const all = (await visibleSections(forum, c)).filter((s) => !s.extension)
     const top = all.filter((s) => !all.some((x) => x.id === s.parentId))
-    return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1>{await sectionList(sql, c, { sections: top, all, style: listStyles(web, c).sections })}</>)
+    return web.page(c, t('All sections'), <><h1>{t('All sections')}</h1>{await sectionList(sql, c, { sections: top, all, style: listStyles(web, c).sections })}</>, 200, { page: null, meta: { path: '/sections' } })
   })
 
   /** Where to start a topic, for the button that is on every page. */
@@ -96,9 +97,10 @@ export function forumRoutes(app: App, web: Web) {
     const moderates = web.moderated(c).includes(section.id)
     const picking = moderates && c.req.query('pick') !== undefined && topics.length > 0
     const [notes] = await forum.ext.slot('section.header', [section], web.slotContext(c))
-    return web.page(c, section.name, (
+    const above = await parentOf(c, section)
+    return web.page(c, onPage(section.name, page), (
       <>
-        <Crumbs {...crumbStart(section)} sections={await parentOf(c, section)} />
+        <Crumbs {...crumbStart(section)} sections={above} />
         <div class="heading">
           <h1 class="by"><SectionIcon section={section} />{section.name}</h1>
           <div class="row">
@@ -118,28 +120,47 @@ export function forumRoutes(app: App, web: Web) {
       </>
     ), 200, {
       page: 'section', section, feed: `/s/${section.slug}/feed.xml`,
-      meta: { path: `/s/${section.slug}${page > 1 ? `?page=${page}` : ''}`, description: section.description },
+      meta: { path: `/s/${section.slug}${page > 1 ? `?page=${page}` : ''}`, description: section.description,
+        data: c.var.who.user ? undefined : [pathData([[forum.settings.all.name, '/'], ...[...above, section].map((s): [string, string] => [s.name, `/s/${s.slug}`])])] },
     })
   })
 
+  /** Where a page is, for search engines. */
+  const pathData = (steps: [name: string, path: string][]) => ({
+    '@type': 'BreadcrumbList', itemListElement: steps.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: forum.config.origin + path })),
+  })
+
   /** For search engines. Only visitors get the posts as data, because members don't need it. */
-  const metaOf = (topic: q.Topic, posts: q.Post[], page: number, full: boolean, article: boolean) => {
+  const metaOf = async ({ topic, posts, page, article, above, tags }: { topic: q.Topic; posts: q.Post[]; page: number; article: boolean; above: q.Section[]; tags: string[] }, full: boolean) => {
     const { origin } = forum.config
     const first = posts[0]?.number === 1 ? posts[0] : null
     const path = `${q.topicPath(topic)}${page > 1 ? `?page=${page}` : ''}`
-    const person = (name: string | null) => ({ '@type': 'Person', name: name ?? t('Deleted member'), ...(name ? { url: `${origin}/u/${encodeURIComponent(name)}` } : {}) })
-    const said = (p: q.Post) => ({ text: excerpt(p.body, 1000), author: person(p.author), datePublished: p.createdAt, url: `${origin}${q.postPath(topic, p.number)}` })
     const image = first && firstImage(first.body)
-    return {
-      path, article: true, description: first ? excerpt(first.body, 200) : undefined, image,
-      data: !full ? undefined : {
-        '@context': 'https://schema.org', '@type': article ? 'Article' : 'DiscussionForumPosting', headline: topic.title,
-        ...(first ? said(first) : { author: person(topic.author), datePublished: topic.createdAt }), url: `${origin}${q.topicPath(topic)}`, mainEntityOfPage: `${origin}${path}`,
-        ...(image ? { image: `${origin}${image}` } : {}),
-        interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/CommentAction', userInteractionCount: topic.replyCount },
-        comment: posts.filter((p) => p.number > 1).map((p) => ({ '@type': 'Comment', ...said(p) })),
+    const meta = { path, article: true, description: first ? excerpt(first.body, 200) : undefined, image }
+    if (!full) return meta
+    const person = (name: string | null) => ({ '@type': 'Person', name: name ?? t('Deleted member'), ...(name ? { url: `${origin}/u/${encodeURIComponent(name)}` } : {}) })
+    const said = (p: q.Post) => ({
+      text: excerpt(p.body, 5000), author: person(p.author), datePublished: p.createdAt, ...(p.editedAt ? { dateModified: p.editedAt } : {}), url: `${origin}${q.postPath(topic, p.number)}`,
+    })
+    const url = `${origin}${q.topicPath(topic)}`
+    const more = { ...(image ? { image: `${origin}${image}` } : {}), ...(tags.length ? { keywords: tags.join(', ') } : {}) }
+    const answerId = first && !article && topic.replyCount > 0 ? await forum.ext.answerTo(topic) : null
+    // Only when it is on this page, because what the data says must be there to read.
+    const answer = answerId && posts.find((p) => p.id === answerId && p.number > 1)
+    const main = answer ? {
+      '@type': 'QAPage', mainEntity: {
+        '@type': 'Question', name: topic.title, ...said(first!), url, ...more, answerCount: topic.replyCount, acceptedAnswer: { '@type': 'Answer', ...said(answer) },
       },
+    } : {
+      '@type': article ? 'Article' : 'DiscussionForumPosting', headline: topic.title,
+      ...(first ? said(first) : { author: person(topic.author), datePublished: topic.createdAt }), url, mainEntityOfPage: `${origin}${path}`, ...more,
+      isPartOf: { '@type': 'CreativeWork', name: above.at(-1)!.name, url: `${origin}/s/${above.at(-1)!.slug}` },
+      commentCount: topic.replyCount,
+      interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/CommentAction', userInteractionCount: topic.replyCount },
+      comment: posts.filter((p) => p.number > 1).map((p) => ({ '@type': 'Comment', ...said(p) })),
     }
+    const way = pathData([[forum.settings.all.name, '/'], ...above.map((s): [string, string] => [s.name, `/s/${s.slug}`]), [topic.title, q.topicPath(topic)]])
+    return { ...meta, data: [main, way], text: readByAi(forum) ? `${q.topicPath(topic)}.md${page > 1 ? `?page=${page}` : ''}` : undefined }
   }
 
   const topicPage = async (c: C, found: Found, page: number, written?: Written) => {
@@ -190,9 +211,10 @@ export function forumRoutes(app: App, web: Web) {
     })) || null
     /** The replies to a topic that an extension shows, also on the pages after the first. */
     const comments = !!design || (!!shownBy && page > 1)
-    return web.page(c, topic.title, (
+    const above = [...(await parentOf(c, section)), section]
+    return web.page(c, onPage(topic.title, page), (
       <>
-        <Crumbs {...crumbStart(section)} sections={[...(await parentOf(c, section)), section]} />
+        <Crumbs {...crumbStart(section)} sections={above} />
         {design ? (
           <>
             {topic.state !== 'shown' && <p><StateTag state={topic.state} /></p>}
@@ -240,12 +262,25 @@ export function forumRoutes(app: App, web: Web) {
         {!mayReply(topic, reader) ? null : !user ? <p><a href={`/sign-in?next=${encodeURIComponent(q.topicPath(topic))}`}>{t('Sign in')}</a> {t('to reply.')}</p>
           : v && <WriteForm c={c} v={v} id="reply" action={`/t/${topic.id}/reply`} label={comments ? t('Your comment') : t('Your reply')} button={comments ? t('Post comment') : t('Post reply')} place={{ topicId: topic.id }} />}
       </>
-    ), written?.problem ? 400 : 200, { page: 'topic', of: comments ? shownBy!.layout : undefined, topic, section, meta: metaOf(topic, posts, page, !user, comments) })
+    ), written?.problem ? 400 : 200, { page: 'topic', of: comments ? shownBy!.layout : undefined, topic, section, meta: await metaOf({ topic, posts, page, article: comments, above, tags: (tags.get(topic.id) ?? []).map((x) => x.name) }, !user) })
   }
 
   app.get(`/t/:id${ID}/:slug?`, async (c) => {
-    const found = await visibleTopic(forum, c, c.req.param('id'))
     const page = web.pageNumber(c)
+    // The same as plain text, for AI services and other programs: with .md after the address, or when they ask for it.
+    const text = /\.md$/.test(c.req.path)
+    if (text || (!c.var.who.user && /\btext\/markdown\b/.test(c.req.header('accept') ?? ''))) {
+      const topic = readByAi(forum) ? await q.findTopic(sql, c.req.param('id')) : null
+      const section = topic?.state === 'shown' && openSections(forum).includes(topic.sectionId) ? await q.findSection(sql, { id: topic.sectionId }) : null
+      const words = section && (await topicText(forum, topic!, section, page))
+      if (words) {
+        return c.body(words, 200, {
+          'Content-Type': 'text/markdown; charset=utf-8', Vary: 'Accept', Link: `<${forum.config.origin}${q.topicPath(topic!)}${page > 1 ? `?page=${page}` : ''}>; rel="canonical"`,
+        })
+      }
+      if (text) return web.notFound(c)
+    }
+    const found = await visibleTopic(forum, c, c.req.param('id'))
     if (!found) {
       const into = await q.mergedInto(sql, c.req.param('id'))
       const target = into && (await visibleTopic(forum, c, into))

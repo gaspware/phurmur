@@ -7,7 +7,7 @@ import { findPage, listPages, type OwnPage } from '../forum/pages.ts'
 import { findTopics, listSections, slugify, topicPath } from '../forum/queries.ts'
 import { choices, colourNames, fontId, fonts, hardToRead, isColour, joinLooks, readLook, type Look } from '../themes/look.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
-import { Check, Field } from '../web/parts.tsx'
+import { Check, Field, Select } from '../web/parts.tsx'
 import { version } from '../web/version.ts'
 import { editorTexts } from './texts.ts'
 import { FromMarket, MarketLink } from './marketplace.tsx'
@@ -21,15 +21,6 @@ export function designRoutes(app: App, web: Web) {
   const { sql, themes, images, blocks } = forum
   const { show, saved } = createShell(web)
 
-  const Select = ({ name, label, value, options, help }: { name: string; label: string; value: string; options: [string, string][]; help?: string }) => (
-    <>
-      <label for={name}>{label}</label>
-      <select id={name} name={name} aria-describedby={help ? `${name}-help` : undefined}>
-        {options.map(([v, text]) => <option value={v} selected={v === value}>{text}</option>)}
-      </select>
-      {help && <p id={`${name}-help`} class="meta">{help}</p>}
-    </>
-  )
   /** Data for a script. It isn't run, so the Content-Security-Policy allows it. */
   const Data = ({ value }: { value: unknown }) => (
     <script type="application/json" id="data">{raw(JSON.stringify(value).replaceAll('<', '\\u003c'))}</script>

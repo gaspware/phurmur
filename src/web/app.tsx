@@ -13,6 +13,7 @@ import { apiRoutes } from '../rest/routes.ts'
 import { keyRoutes } from '../rest/keys.tsx'
 import { designRoutes } from '../admin/design.tsx'
 import { guideRoutes } from '../admin/guide.tsx'
+import { searchAdminRoutes } from '../admin/search.tsx'
 import { systemRoutes } from '../admin/system.tsx'
 import { marketplaceRoutes } from '../admin/marketplace.tsx'
 import { adminRoutes } from '../admin/routes.tsx'
@@ -65,6 +66,7 @@ export function createApp(forum: Forum, setupCode: string) {
   // Around the next one, which sets the headers of every answer.
   app.use(async (c, next) => {
     await next()
+    if (!forum.settings.all.searchable) c.header('X-Robots-Tag', 'noindex')
     // An SVG opened by itself is a page, so it gets no rights at all.
     if (c.res.headers.get('content-type')?.startsWith('image/')) c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
   })
@@ -204,6 +206,7 @@ export function createApp(forum: Forum, setupCode: string) {
   adminRoutes(app, web)
   writingAdminRoutes(app, web)
   designRoutes(app, web)
+  searchAdminRoutes(app, web)
   statisticsRoutes(app, web)
   marketplaceRoutes(app, web)
   systemRoutes(app, web)

@@ -53,7 +53,9 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
         <link rel="icon" href="/icon" />
         <link rel="apple-touch-icon" href="/icon" />
         <link rel="manifest" href="/manifest.webmanifest" />
-        {view.meta && <Meta meta={view.meta} title={title ?? settings.name} site={settings.name} origin={forum.config.origin} />}
+        {view.meta && <Meta meta={view.meta} title={title ?? settings.name} site={settings.name} origin={forum.config.origin} spare={settings.shareImage && `/images/${settings.shareImage}`} />}
+        {path === '/' && settings.verifyGoogle && <meta name="google-site-verification" content={settings.verifyGoogle} />}
+        {path === '/' && settings.verifyBing && <meta name="msvalidate.01" content={settings.verifyBing} />}
         {view.feed && <link rel="alternate" type="application/atom+xml" title={title ?? settings.name} href={view.feed} />}
         <script type="module" src={`/page.js?v=${version}`}></script>
         {!admin && !draft && (user || view.topic) && <script type="module" src={`/live.js?v=${version}`}></script>}
@@ -141,11 +143,14 @@ export async function pageParts(web: Web, c: C, title: string | null, content: C
   )
 }
 
-function Meta({ meta: { path, description, image, article, data }, title, site, origin }: { meta: NonNullable<View['meta']>; title: string; site: string; origin: string }) {
+function Meta({ meta: { path, description, image: own, article, data, unlisted, text }, title, site, origin, spare }: { meta: NonNullable<View['meta']>; title: string; site: string; origin: string; /** The picture for pages that have none. */ spare: string }) {
   const url = origin + path
+  const image = own || spare
   return (
     <>
       <link rel="canonical" href={url} />
+      {unlisted && <meta name="robots" content="noindex" />}
+      {text && <link rel="alternate" type="text/markdown" href={text} />}
       {description && <meta name="description" content={description} />}
       {description && <meta property="og:description" content={description} />}
       <meta property="og:title" content={title} />
@@ -154,7 +159,7 @@ function Meta({ meta: { path, description, image, article, data }, title, site, 
       <meta property="og:site_name" content={site} />
       {image && <meta property="og:image" content={origin + image} />}
       <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
-      {data && <script type="application/ld+json">{raw(JSON.stringify(data).replaceAll('<', '\\u003c'))}</script>}
+      {data?.map((x) => <script type="application/ld+json">{raw(JSON.stringify({ '@context': 'https://schema.org', ...x }).replaceAll('<', '\\u003c'))}</script>)}
     </>
   )
 }

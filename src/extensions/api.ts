@@ -82,7 +82,7 @@ export type RouteRequest = Viewer & {
 
 export type RouteResult =
   /** With menu, the page belongs to the admin pages (only admins get it) or to those for moderators (check the permission yourself). */
-  | { title: string; body: Html; status?: number; menu?: 'admin' | 'moderation'; /** The id of a layout of this extension, whose blocks go around the body. */ layout?: string }
+  | { title: string; body: Html; status?: number; menu?: 'admin' | 'moderation'; /** The id of a layout of this extension, whose blocks go around the body. */ layout?: string; meta?: PageMeta }
   | { redirect: string }
   | { json: unknown; status?: number }
   /** Shows the ordinary "page not found". */
@@ -99,6 +99,16 @@ export type TopicPage = SlotContext & {
   tags: Html
   /** What extensions show below the post, and the buttons to edit, quote, save and so on. */
   tools: Html
+}
+
+/** What search engines and the previews other sites make of a link get to know about a page. */
+export type PageMeta = {
+  /** One or two sentences. */
+  description?: string
+  /** The address of a picture on this forum, such as from summary. */
+  image?: string | null
+  /** The one address of the page, when it can be reached through several: url(...) with the part of the query that matters. */
+  path?: string
 }
 
 /** With a title, it is shown above the body. Null shows the forum's own front page instead. */
@@ -180,6 +190,11 @@ export type ExtensionApi = {
     /** What the buttons say instead of New topic and Post topic. */
     words?: { write?: string; publish?: string }
   }) => void
+  /**
+   * Says which reply answers a topic, by the id of the post, so that search engines can show it as a question with its answer.
+   * Return nothing when there is none.
+   */
+  answer: (find: (topic: Topic) => Awaitable<string | null | undefined>) => void
   /** Adds one of its pages to the menu for admins, for moderators, or for every member under their picture. With a permission, only those who have it, in any section, see the link. */
   link: (def: { place: 'admin' | 'moderation' | 'menu'; label: string; path: string; permission?: string }) => void
   /** The picture and name of a member, as everywhere on the forum. Takes a post too. */

@@ -104,7 +104,13 @@ Only the layout editor and the previews need JavaScript. Where it is on, it also
 
 Who may add images, files and new tags is set under **Admin → Groups**. Which files, how large, and whether links show a preview is under **Admin → Posts**. Rename, merge and remove tags under **Admin → Tags**.
 
-Search engines find a sitemap at `/sitemap.xml`, through `/robots.txt`. It holds only what visitors can see.
+**Admin → Search and AI** decides how people find the forum:
+
+- Say in a sentence or two what it is about, and choose a picture for shared links.
+- Keep the whole forum out of search engines, or let AI services answer with what it says without learning from it, or do neither. It is a request in `/robots.txt`, which the well-known services say they follow.
+- Tell Bing and others about new topics at once through IndexNow, and prove to Google and Bing that the forum is yours.
+
+Search engines find a sitemap at `/sitemap.xml`. AI services find an overview at `/llms.txt`, and every public topic as plain text with `.md` after its address. All of it holds only what visitors can see.
 
 Under **Account → Two-step sign-in** members add an app with codes or a passkey, get recovery codes, and sign out other devices. **Admin → Signing in** can require it of moderators and admins. Passkeys need HTTPS and belong to the domain in `BASE_URL`.
 

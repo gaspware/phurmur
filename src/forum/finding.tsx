@@ -3,9 +3,10 @@ import { t } from '../core/i18n.ts'
 import { findMember } from '../members/queries.ts'
 import { ID, type App, type C, type Web } from '../web/context.tsx'
 import { Icon } from '../web/icons.tsx'
-import { Author, Pager, Time } from '../web/parts.tsx'
+import { Author, onPage, Pager, Time } from '../web/parts.tsx'
 import { visibleSections, visibleTopic } from './access.ts'
 import { excerpt } from '../core/markdown.ts'
+import { oneLine, openSections, readByAi, robotsText } from './engines.ts'
 import { listSaved } from './saved.ts'
 import { findTag, listTags, tagPath, tagsOf, tagSlug } from './tags.ts'
 import { listStyles, topicList } from './parts.tsx'
@@ -177,7 +178,7 @@ export function findingRoutes(app: App, web: Web) {
     // The name of a tag that is only used where someone can't look stays out too.
     if (!tag || !total || page > q.pageOf(total)) return web.notFound(c)
     const topics = await q.findTopics(sql, { sections, tag: tag.id, order: 'active', limit: q.PAGE_SIZE, offset: (page - 1) * q.PAGE_SIZE, readerId })
-    return web.page(c, tag.name, (
+    return web.page(c, onPage(tag.name, page), (
       <>
         <nav class="crumbs" aria-label={t('Where you are')}><a href="/tags">{t('All tags')}</a></nav>
         <div class="heading">
@@ -187,36 +188,55 @@ export function findingRoutes(app: App, web: Web) {
         {await topicList(forum, c, { topics, sections: visible, style: listStyles(web, c).topics })}
         <Pager path={tagPath(tag)} page={page} pages={q.pageOf(total)} />
       </>
-    ), 200, { page: null, meta: { path: `${tagPath(tag)}${page > 1 ? `?page=${page}` : ''}`, description: t('Topics about {tag}', { tag: tag.name }) } })
+    ), 200, { page: null, meta: { path: `${tagPath(tag)}${page > 1 ? `?page=${page}` : ''}`, description: t('Topics about {tag}', { tag: tag.name }), /* The topic itself says more. */ unlisted: total < 2 } })
   })
 
   // For search engines. Like the feeds, these only know what visitors see.
 
-  const openSections = () => {
-    const guests = forum.permissions.groupsOf(null)
-    return forum.permissions.sections.filter((id) => forum.permissions.can(guests, 'section.view', id))
-  }
-  const robots = ['/admin', '/account', '/drafts', '/following', '/join', '/moderation', '/new', '/notifications', '/posts/', '/s/*/new', '/saved', '/search', '/sign-in', '/sign-up', '/unread', '/unsubscribe', '/*?*quote=']
   app.get('/robots.txt', (c) => {
     c.header('Cache-Control', 'public, max-age=3600')
-    return c.text(`User-agent: *\n${robots.map((x) => `Disallow: ${x}\n`).join('')}\nSitemap: ${forum.config.origin}/sitemap.xml\n`)
+    return c.text(robotsText(forum))
+  })
+  /** Shows IndexNow that the key is ours. */
+  app.get('/:key{[0-9a-f]{32}\\.txt}', (c) => {
+    const { indexNow, indexNowKey } = forum.settings.all
+    return indexNow && c.req.param('key') === `${indexNowKey}.txt` ? c.text(indexNowKey) : web.notFound(c)
+  })
+  app.get('/llms.txt', async (c) => {
+    if (!readByAi(forum)) return web.notFound(c)
+    const { origin } = forum.config
+    const { name, description } = forum.settings.all
+    const open = openSections(forum).filter((id) => !forum.permissions.isOwned(id))
+    const sections = (await q.listSections(sql)).filter((s) => open.includes(s.id))
+    const link = (words: string, path: string, more?: string) => `- [${oneLine(words)}](${origin}${path})${more ? `: ${oneLine(more)}` : ''}`
+    const [popular, newest] = await Promise.all((['popular', 'new'] as const).map((order) => q.findTopics(sql, { sections: open, order, limit: 20 })))
+    const list = (title: string, lines: string[]) => (lines.length ? [`## ${title}`, '', ...lines, ''] : [])
+    c.header('Cache-Control', 'public, max-age=3600')
+    return c.body([
+      `# ${oneLine(name)}`, '', ...(description ? [`> ${oneLine(description)}`, ''] : []),
+      t('A forum. Put .md after the address of a topic to read it as plain text.'), '',
+      ...list(t('Sections'), sections.map((s) => link(s.name, `/s/${s.slug}`, s.description))),
+      ...list(t('Most discussed'), popular!.map((x) => link(x.title, `${q.topicPath(x)}.md`))),
+      ...list(t('Newest topics'), newest!.map((x) => link(x.title, `${q.topicPath(x)}.md`))),
+      ...list(t('More'), [link(t('Every public page'), '/sitemap.xml'), link(t('Feed'), '/feed.xml')]),
+    ].join('\n'), 200, { 'Content-Type': 'text/plain; charset=utf-8' })
   })
   const xml = async (c: C, body: ReturnType<typeof html>) =>
     c.body(`<?xml version="1.0" encoding="utf-8"?>\n${await body}`, 200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
   app.get('/sitemap.xml', async (c) => {
-    const parts = await q.mapParts(sql, openSections())
+    const parts = await q.mapParts(sql, openSections(forum))
     return xml(c, html`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${['places', ...parts].map((x) => html`<sitemap><loc>${forum.config.origin}/sitemap/${x}.xml</loc></sitemap>
 `)}</sitemapindex>
 `)
   })
   app.get('/sitemap/:part{places\\.xml|[0-9]{1,9}\\.xml}', async (c) => {
-    const open = openSections()
+    const open = openSections(forum)
     const part = c.req.param('part').replace('.xml', '')
     const urls: { path: string; at?: Date | null }[] = part === 'places' ? [
       { path: '/' }, ...(forumPath(forum) === '/' ? [] : [{ path: forumPath(forum) }]), ...(await q.listSections(sql)).filter((s) => open.includes(s.id)).map((s) => ({ path: `/s/${s.slug}`, at: s.lastPostAt })),
-      ...(await listPages(sql)).filter((p) => p.published).map((p) => ({ path: `/p/${p.slug}` })), ...(await listTags(sql, open)).map((x) => ({ path: tagPath(x) })),
-    ] : (await q.mapTopics(sql, open, Number(part))).map((x) => ({ path: q.topicPath(x), at: x.lastPostAt }))
+      ...(await listPages(sql)).filter((p) => p.published).map((p) => ({ path: `/p/${p.slug}` })), ...(await listTags(sql, open)).filter((x) => x.topics > 1).map((x) => ({ path: tagPath(x) })),
+    ] : (await q.mapTopics(sql, open, Number(part))).map((x) => ({ path: q.topicPath(x), at: x.changedAt }))
     if (!urls.length) return web.notFound(c)
     return xml(c, html`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map(({ path, at }) => html`<url><loc>${forum.config.origin}${path}</loc>${at ? html`<lastmod>${at.toISOString()}</lastmod>` : ''}</url>
@@ -228,7 +248,7 @@ ${urls.map(({ path, at }) => html`<url><loc>${forum.config.origin}${path}</loc>$
 
   const feed = async (c: C, section: q.Section | null) => {
     const { origin } = forum.config
-    const open = openSections().filter((id) => (section ? id === section.id : !forum.permissions.isOwned(id)))
+    const open = openSections(forum).filter((id) => (section ? id === section.id : !forum.permissions.isOwned(id)))
     if (section && !open.length) return web.notFound(c)
     const topics = await q.findTopics(sql, { sections: open, limit: 30 })
     const posts = await q.firstPosts(sql, topics.map((x) => x.id))

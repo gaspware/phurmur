@@ -1,6 +1,6 @@
 import type { Child } from 'hono/jsx'
 import type { Forum } from '../core/forum.ts'
-import { t } from '../core/i18n.ts'
+import { language, t } from '../core/i18n.ts'
 import type { App, C, Web } from '../web/context.tsx'
 import { findPage } from './pages.ts'
 
@@ -11,10 +11,18 @@ export const forumPath = (forum: Forum) => (forum.settings.all.frontPage ? '/for
 export function frontRoutes(app: App, web: Web) {
   const { forum } = web
 
-  const own = (c: C, path: string) => web.page(c, path === '/' ? null : t('Forum'), null, 200, { page: 'home', feed: '/feed.xml', meta: { path } })
+  const metaFor = (c: C, path: string) => {
+    const { name, description } = forum.settings.all
+    const page = web.pageNumber(c)
+    return {
+      path: page > 1 && path === '/' ? `/?page=${page}` : path, description,
+      data: path === '/' && page === 1 ? [{ '@type': 'WebSite', name, url: `${forum.config.origin}/`, ...(description ? { description } : {}), inLanguage: language() }] : undefined,
+    }
+  }
+  const own = (c: C, path: string) => web.page(c, path === '/' ? null : t('Forum'), null, 200, { page: 'home', feed: '/feed.xml', meta: { ...metaFor(c, path), path } })
 
   const chosen = async (c: C, id: string) => {
-    const meta = { feed: '/feed.xml', meta: { path: '/' } }
+    const meta = { feed: '/feed.xml', meta: metaFor(c, '/') }
     const pageId = /^page:([1-9]\d{0,17})$/.exec(id)?.[1]
     if (pageId) {
       const page = await findPage(forum.sql, { id: pageId })

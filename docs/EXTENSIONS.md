@@ -132,6 +132,8 @@ A topic or reply that waits for a moderator isn't there yet for extensions. Its 
 - `{ json, status }`
 - `null` for "page not found"
 
+A page can also have `meta: { description, image, path }`, for search engines and shared links: a sentence or two about it, the address of a picture on this forum, and the one address of the page when a query such as `?page=2` is part of it. With `meta`, the page says which address is the real one, so leave it out for pages that are only for the person looking.
+
 Forms sent from other sites are refused for you. **Check permissions in the handler**, not only where you show the button, and check `can('section.view', topic.sectionId)` before you show or change anything in a topic.
 
 `phurmur.link({ place, label, path, permission })` puts one of your pages in the menu for admins (`place: 'admin'`) or moderators (`place: 'moderation'`), or in the menu every member has under their picture (`place: 'menu'`). With a permission, only those who have it in some section see the link.
@@ -154,6 +156,8 @@ It is at `/`, and `/?page=2` and the like reach it as `query`. Visitors see it t
 Never change the `id`, because what the admin made is kept under it.
 
 `phurmur.topicPage({ section, render, layout, words })` shows topics in your own way: the first post as you design it, and the replies as comments below. `section(id)` says for which sections. `render({ topic, section, post, body, tags, tools, member, admin, can })` returns the whole first post with its title in an `<h1>`. `body` is the finished text, `tags` the tags of the topic, and `tools` what other extensions show below a post and the buttons to edit, save and so on, so always include it. Return nothing, or fail, and the topic looks as usual. `words: { write, publish }` is what the buttons say instead of *New topic* and *Post topic*. Phurmur adds the way back to the section, the tools for moderators and the comments itself.
+
+`phurmur.answer(async (topic) => postId)` says which reply answers a topic, when your extension knows. Search engines then get the topic as a question with its answer. Return nothing when there is none.
 
 `phurmur.permission({ id, label, scope, defaults })` adds a permission that admins can give to groups. Use `scope: 'section'` when it can differ per section, and ask with `can('your-id', sectionId)`. Phurmur's own are `section.view`, `topic.create`, `reply.create`, `moderate` and, for the whole forum, `image.upload`, `file.upload`, `tag.create`, `message.send` and `members.warn`. Someone who is suspended has only `section.view`, and their forms are refused before they reach you.
 
